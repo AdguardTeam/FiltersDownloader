@@ -465,14 +465,16 @@ password, so pass such a value as `knownUrl`.
 Resolves an `!#include` path against the directory of the file that contains
 the directive. The result depends on the origin:
 
-- a local path or a `file:` origin returns the relative path to download;
+- a local path returns the relative path to download;
+- a `file:` origin returns the relative URL path to download;
 - a URL origin returns an absolute URL to download;
 - `null` means the target leaves that directory.
 
 For a URL origin the helper also accepts an absolute URL target and keeps it
 only when it stays on the same origin inside the directory. For a `file:`
 origin the helper accepts an absolute `file:` URL target and returns a relative
-path. A `file:` target with any other origin returns `null`.
+path. A `file:` target with any other origin returns `null`. The returned path
+for a `file:` origin is a URL path, so its segments are percent-encoded.
 
 ```ts
 import { resolveIncludePath } from '@adguard/filters-downloader';
@@ -485,6 +487,9 @@ resolveIncludePath('sub/inclusion.txt', 'https://example.org/lists/main');
 
 resolveIncludePath('file:///lists/sub/inclusion.txt', 'file:///lists');
 // → 'sub/inclusion.txt'
+
+resolveIncludePath('file:///lists/a%20b.txt', 'file:///lists');
+// → 'a%20b.txt'
 
 resolveIncludePath('../secret.txt', '/tmp/dir');
 // → null

@@ -13,6 +13,12 @@ const SCHEME_PLACEHOLDER = 'http:';
 export const FILE_URL_REGEXP = /^file:/i;
 
 /**
+ * Matches a `file:` URL target with a separator or a drive letter after the
+ * scheme. A plain name such as `file:notes.txt` is a relative include.
+ */
+export const FILE_URL_TARGET_REGEXP = /^file:([/\\]|[a-zA-Z]:)/i;
+
+/**
  * Path segments that mean the current directory, including percent-encoded
  * forms that `new URL()` treats as a dot segment.
  */
@@ -511,7 +517,7 @@ const resolveFileUrlIncludePath = (includePath: string, filterOrigin: string): s
  * directory.
  */
 export const resolveIncludePath = (includePath: string, filterOrigin: string): string | null => {
-    if (FILE_URL_REGEXP.test(includePath)) {
+    if (FILE_URL_TARGET_REGEXP.test(includePath)) {
         // A `file:` target is a local source. The containment check needs the
         // local directory of the origin, so any other origin rejects it.
         if (!FILE_URL_REGEXP.test(filterOrigin)) {

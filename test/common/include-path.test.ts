@@ -398,6 +398,12 @@ const localCases: IncludePathCase[] = [
         expected: 'sub/inclusion.txt',
     },
     {
+        name: 'treats a file:-prefixed name as a relative include',
+        includePath: 'file:notes.txt',
+        filterOrigin: 'file:///filters',
+        expected: 'file:notes.txt',
+    },
+    {
         name: 'ignores an absolute file URL include outside the directory',
         includePath: 'file:///other/inclusion.txt',
         filterOrigin: 'file:///filters',

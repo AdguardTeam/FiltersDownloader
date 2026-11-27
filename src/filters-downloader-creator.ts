@@ -24,7 +24,7 @@ import {
     stripKnownUrlCredentials,
     stripUrlCredentials,
 } from './common/url';
-import { resolveIncludePath, FILE_URL_REGEXP } from './common/include-path';
+import { resolveIncludePath, FILE_URL_REGEXP, FILE_URL_TARGET_REGEXP } from './common/include-path';
 
 /**
  * The utility tool resolves preprocessor directives in filter content.
@@ -601,7 +601,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         const includeTarget = line.substring(INCLUDE_DIRECTIVE.length).trim();
         let url = includeTarget;
 
-        if (FILE_URL_REGEXP.test(url)) {
+        if (FILE_URL_TARGET_REGEXP.test(url)) {
             // A `file:` URL is a local source, so it follows the same
             // containment rule as a relative path. It must not go through
             // validateUrl(): both `file:` origins are the string "null", so
@@ -822,10 +822,10 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     ): Promise<DownloadResult> => {
         const { filterOrigin } = downloadOptions;
 
-        if (filterOrigin && FILE_URL_REGEXP.test(url)) {
-            // An absolute `file:` URL is complete. `resolveInclude()` must pass
-            // a path relative to the origin, so an absolute URL here would
-            // bypass the containment check.
+        if (filterOrigin && FILE_URL_TARGET_REGEXP.test(url)) {
+            // An absolute `file:` URL target is complete. `resolveInclude()`
+            // must pass a path relative to the origin, so an absolute URL here
+            // would bypass the containment check.
             throw new Error(`An absolute file URL cannot be resolved against the filter origin: '${url}'`);
         }
 
