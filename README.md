@@ -311,8 +311,8 @@ const filtered = FiltersDownloader.resolveConditions(rules, { adguard: true });
 
 ### `resolveIncludes(rules, filterOrigin?, definedExpressions?)`
 
-Fetches and inlines all `!#include` references. Does **not** evaluate
-`!#if` conditions.
+Fetches and inlines `!#include` references in filter order, stopping at the
+first failure. Does **not** evaluate `!#if` conditions.
 
 ```ts
 const expanded = await FiltersDownloader.resolveIncludes(
