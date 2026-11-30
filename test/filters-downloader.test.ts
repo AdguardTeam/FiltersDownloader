@@ -320,6 +320,52 @@ describe('FiltersDownloader', () => {
                 process.off('unhandledRejection', onUnhandledRejection);
             }
         });
+
+        it('stops at a failing include after the earlier includes resolve', async () => {
+            const unhandledRejections: unknown[] = [];
+            const onUnhandledRejection = (reason: unknown): void => {
+                unhandledRejections.push(reason);
+            };
+            process.on('unhandledRejection', onUnhandledRejection);
+
+            try {
+                const host = 'http://example.org';
+                const scope = nock(host)
+                    .get('/ok.txt')
+                    .reply(200, '||ok.com^', { 'Content-Type': 'text/plain' })
+                    .get('/missing.txt')
+                    .reply(404)
+                    .get('/never.txt')
+                    .delay(100)
+                    .reply(404);
+
+                const error = await FiltersDownloader.resolveIncludes([
+                    `!#include ${host}/ok.txt`,
+                    `!#include ${host}/missing.txt`,
+                    `!#include ${host}/never.txt`,
+                ]).catch((e: Error) => e);
+
+                // Wait for the third download. On the broken implementation,
+                // it rejects after `resolveIncludes()` has already rejected.
+                await new Promise((resolve) => { setTimeout(resolve, 300); });
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toBe(mergeErrorDetails([
+                    `Failed to resolve the include directive '!#include ${host}/missing.txt'`,
+                    'Context:',
+                    `\t!#include ${host}/ok.txt`,
+                    `\t!#include ${host}/missing.txt`,
+                    `\tResponse status for url ${host}/missing.txt is invalid: 404`,
+                ]));
+                // The first include was fetched, and the failing one stopped the loop.
+                const pendingMocks = scope.pendingMocks();
+                expect(pendingMocks).toHaveLength(1);
+                expect(pendingMocks[0]).toContain('/never.txt');
+                expect(unhandledRejections).toEqual([]);
+            } finally {
+                process.off('unhandledRejection', onUnhandledRejection);
+            }
+        });
     });
 
     describe('a filter URL with credentials', () => {
