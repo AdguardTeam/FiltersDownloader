@@ -338,23 +338,15 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      * @param expression The conditional expression to resolve.
      * @param definedExpressions An object containing defined properties for evaluation.
      *
-     * @throws Throws an error if the expression is empty.
-     *
-     * @returns Returns `true` if the expression evaluates to `true` or a defined
-     * property exists; otherwise, returns `false`.
+     * @returns Returns `true` if the expression is `true` or its value in
+     * `definedExpressions` is `true`; otherwise, returns `false`.
      */
     const resolveConditionConstant = (expression: string, definedExpressions?: DefinedExpressions): boolean => {
-        if (!expression) {
-            throw new Error('Invalid directives: Empty condition');
-        }
-
-        const trimmedExpression = expression.trim();
-
-        if (trimmedExpression === 'true') {
+        if (expression === 'true') {
             return true;
         }
 
-        const expressionAsKey = trimmedExpression as keyof DefinedExpressions;
+        const expressionAsKey = expression as keyof DefinedExpressions;
         if (definedExpressions?.[expressionAsKey] === true) {
             return true;
         }
@@ -376,14 +368,14 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      * @throws Error If the expression is empty or contains incorrect brackets.
      */
     const resolveExpression = (rawExpression: string, definedProperties?: DefinedExpressions): boolean => {
-        if (!rawExpression) {
+        const expression = rawExpression.trim();
+
+        if (!expression) {
             throw new Error('Invalid directives: Empty condition');
         }
 
-        const expression = rawExpression.trim();
-
         if (!checkBracketsBalance(expression)) {
-            throw new Error(`Invalid directives: Incorrect brackets: ${expression}`);
+            throw new Error('Invalid directives: Incorrect brackets');
         }
 
         // Replace bracketed expressions
@@ -406,21 +398,31 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         const indexOfNotOperator = expression.indexOf(CONDITION_OPERATOR_NOT);
 
         if (indexOfOrOperator !== -1) {
-            result = resolveExpression(
+            // Resolve both operands before applying `||` so that an empty
+            // operand always throws, regardless of the left operand.
+            const leftOperandResult = resolveExpression(
                 expression.substring(0, indexOfOrOperator),
                 definedProperties,
-            ) || resolveExpression(
+            );
+            const rightOperandResult = resolveExpression(
                 expression.substring(indexOfOrOperator + CONDITION_OPERATOR_OR.length, expression.length),
                 definedProperties,
             );
+
+            result = leftOperandResult || rightOperandResult;
         } else if (indexOfAndOperator !== -1) {
-            result = resolveExpression(
+            // Resolve both operands before applying `&&` so that an empty
+            // operand always throws, regardless of the left operand.
+            const leftOperandResult = resolveExpression(
                 expression.substring(0, indexOfAndOperator),
                 definedProperties,
-            ) && resolveExpression(
+            );
+            const rightOperandResult = resolveExpression(
                 expression.substring(indexOfAndOperator + CONDITION_OPERATOR_AND.length, expression.length),
                 definedProperties,
             );
+
+            result = leftOperandResult && rightOperandResult;
         } else if (indexOfNotOperator === 0) {
             result = !resolveExpression(expression.substring(CONDITION_OPERATOR_NOT.length), definedProperties);
         } else {
@@ -492,7 +494,17 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
                     i + 1,
                     endLineIndex,
                 );
-                const isConditionMatched = resolveCondition(rule, definedExpressions);
+                let isConditionMatched = false;
+                try {
+                    isConditionMatched = resolveCondition(rule, definedExpressions);
+                } catch (error: unknown) {
+                    throwError(
+                        error instanceof Error ? error.message : String(error),
+                        rule,
+                        getContext(rules, i),
+                        urlOrigin,
+                    );
+                }
 
                 // if there is no 'else' branch for the condition
                 if (elseLineIndex === -1) {
