@@ -111,16 +111,57 @@ describe('FiltersDownloader', () => {
             '!adguard||',
             'adguard||( )',
         ])('throws on an empty operand in `!#if %s`', (condition) => {
+            const directive = `!#if ${condition}`;
             const rules = [
-                `!#if ${condition}`,
+                directive,
                 '||example.com^',
                 '!#endif',
+            ];
+            const errorDetails = [`Invalid directives: Empty condition '${directive}'`];
+
+            expect(() => FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toThrowError(new Error(mergeErrorDetails(errorDetails)));
+        });
+
+        it('includes the directive and the context in the error message', () => {
+            const rules = [
+                'always_included_rule',
+                '||example.com',
+                '!#if adguard||',
+                '||example.org^',
+                '!#endif',
+            ];
+            const errorDetails = [
+                "Invalid directives: Empty condition '!#if adguard||'",
+                'Context:',
+                '\talways_included_rule',
+                '\t||example.com',
+                '\t!#if adguard||',
             ];
 
             expect(() => FiltersDownloader.resolveConditions(
                 rules,
                 FilterCompilerConditionsConstants,
-            )).toThrowError(new Error('Invalid directives: Empty condition'));
+            )).toThrowError(new Error(mergeErrorDetails(errorDetails)));
+        });
+
+        it('includes the filter URL in an empty condition error', async () => {
+            nock('http://localhost:3000')
+                .get('/fixtures/empty-condition/filter.txt')
+                .reply(200, '!#if adguard||\n||example.com^\n!#endif', {
+                    'Content-Type': 'text/plain',
+                });
+
+            const error = await FiltersDownloader.download(
+                'http://localhost:3000/fixtures/empty-condition/filter.txt',
+                FilterCompilerConditionsConstants,
+            ).catch((e: Error) => e);
+
+            expect(error).toBeInstanceOf(Error);
+            expect((error as Error).message)
+                .toContain("URL: 'http://localhost:3000/fixtures/empty-condition'");
         });
     });
 

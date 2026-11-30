@@ -494,7 +494,17 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
                     i + 1,
                     endLineIndex,
                 );
-                const isConditionMatched = resolveCondition(rule, definedExpressions);
+                let isConditionMatched = false;
+                try {
+                    isConditionMatched = resolveCondition(rule, definedExpressions);
+                } catch (error: unknown) {
+                    throwError(
+                        error instanceof Error ? error.message : String(error),
+                        rule,
+                        getContext(rules, i),
+                        urlOrigin,
+                    );
+                }
 
                 // if there is no 'else' branch for the condition
                 if (elseLineIndex === -1) {
