@@ -849,11 +849,9 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      * @param definedProperties An object with the defined properties.
      * These properties might be used in pre-processor directives (`#if`, etc.).
      * @returns A promise that resolves with the rules after condition and include
-     * resolution. The promise rejects when an include fails.
-     * @throws Error if an `!#if` condition is invalid. The conditions are
-     * resolved before the promise is created, so this error is synchronous.
+     * resolution. The promise rejects when a condition or an include fails.
      */
-    const compile = (
+    const compile = async (
         rules: string[],
         filterOrigin?: string,
         definedProperties?: DefinedExpressions,
