@@ -200,6 +200,12 @@ const localCases: IncludePathCase[] = [
         expected: 'sub/inclusion.txt',
     },
     {
+        name: 'normalizes a local include with a leading dot segment and duplicate slashes',
+        includePath: './sub//inclusion.txt',
+        filterOrigin: '/tmp/dir',
+        expected: 'sub/inclusion.txt',
+    },
+    {
         name: 'ignores a local include that escapes through the parent directory',
         includePath: '../secret.txt',
         filterOrigin: '/tmp/dir',
@@ -343,6 +349,123 @@ const localCases: IncludePathCase[] = [
         filterOrigin: 'file://',
         expected: null,
     },
+    {
+        name: 'resolves an absolute file URL include inside the directory',
+        includePath: 'file:///filters/inclusion.txt',
+        filterOrigin: 'file:///filters',
+        expected: 'inclusion.txt',
+    },
+    {
+        name: 'resolves an absolute file URL include in a subdirectory',
+        includePath: 'file:///filters/sub/inclusion.txt',
+        filterOrigin: 'file:///filters',
+        expected: 'sub/inclusion.txt',
+    },
+    {
+        name: 'resolves an absolute file URL include with a localhost origin',
+        includePath: 'file:///filters/inclusion.txt',
+        filterOrigin: 'file://localhost/filters',
+        expected: 'inclusion.txt',
+    },
+    {
+        name: 'resolves an absolute file URL include with an encoded space',
+        includePath: 'file:///filters/in%20cluded.txt',
+        filterOrigin: 'file:///filters',
+        expected: 'in%20cluded.txt',
+    },
+    {
+        name: 'keeps an encoded hash in an absolute file URL include',
+        includePath: 'file:///filters/a%23b.txt',
+        filterOrigin: 'file:///filters',
+        expected: 'a%23b.txt',
+    },
+    {
+        name: 'keeps an encoded question mark in an absolute file URL include',
+        includePath: 'file:///filters/a%3Fb.txt',
+        filterOrigin: 'file:///filters',
+        expected: 'a%3Fb.txt',
+    },
+    {
+        name: 'keeps an encoded percent sign in an absolute file URL include',
+        includePath: 'file:///filters/100%25.txt',
+        filterOrigin: 'file:///filters',
+        expected: '100%25.txt',
+    },
+    {
+        name: 'resolves a single-slash file URL include inside the directory',
+        includePath: 'file:/filters/inclusion.txt',
+        filterOrigin: 'file:///filters',
+        expected: 'inclusion.txt',
+    },
+    {
+        name: 'resolves an absolute file URL include with a single-slash origin',
+        includePath: 'file:///filters/sub/inclusion.txt',
+        filterOrigin: 'file:/filters',
+        expected: 'sub/inclusion.txt',
+    },
+    {
+        name: 'treats a file:-prefixed name as a relative include',
+        includePath: 'file:notes.txt',
+        filterOrigin: 'file:///filters',
+        expected: 'file:notes.txt',
+    },
+    {
+        name: 'ignores an absolute file URL include outside the directory',
+        includePath: 'file:///other/inclusion.txt',
+        filterOrigin: 'file:///filters',
+        expected: null,
+    },
+    {
+        name: 'ignores an absolute file URL include with an encoded parent-directory segment',
+        includePath: 'file:///filters/%2e%2e/secret.txt',
+        filterOrigin: 'file:///filters',
+        expected: null,
+    },
+    {
+        name: 'ignores an absolute file URL include with an encoded separator',
+        includePath: 'file:///filters%2f..%2fsecret.txt',
+        filterOrigin: 'file:///filters',
+        expected: null,
+    },
+    {
+        name: 'ignores an absolute file URL include with a double-encoded parent-directory segment',
+        includePath: 'file:///filters/%252e%252e/secret.txt',
+        filterOrigin: 'file:///filters',
+        expected: null,
+    },
+    {
+        name: 'ignores an absolute file URL include with a different host',
+        includePath: 'file://host/filters/inclusion.txt',
+        filterOrigin: 'file:///filters',
+        expected: null,
+    },
+    {
+        name: 'resolves an absolute file URL include on the same host',
+        includePath: 'file://host/share/inclusion.txt',
+        filterOrigin: 'file://host/share',
+        expected: 'inclusion.txt',
+    },
+    {
+        name: 'resolves an absolute Windows file URL include with a different drive case',
+        includePath: 'file:///C:/Lists/Main/inclusion.txt',
+        filterOrigin: 'file:///c:/lists/main',
+        expected: 'inclusion.txt',
+    },
+    {
+        name: 'resolves an absolute Windows file URL include in a subdirectory',
+        includePath: 'file:///C:/lists/main/sub/inclusion.txt',
+        filterOrigin: 'file:///C:/lists/main',
+        expected: 'sub/inclusion.txt',
+    },
+];
+
+const mixedOriginCases: IncludePathCase[] = [
+    {
+        name: 'ignores an absolute file URL include with a non-file origin',
+        includePath: 'file:///filters/inclusion.txt',
+        filterOrigin: 'https://example.org/lists/main',
+        expected: null,
+    },
 ];
 
 describe('resolveIncludePath', () => {
@@ -354,6 +477,12 @@ describe('resolveIncludePath', () => {
 
     describe('local origins', () => {
         it.each(localCases)('$name', ({ includePath, filterOrigin, expected }) => {
+            expect(resolveIncludePath(includePath, filterOrigin)).toBe(expected);
+        });
+    });
+
+    describe('mixed origins', () => {
+        it.each(mixedOriginCases)('$name', ({ includePath, filterOrigin, expected }) => {
             expect(resolveIncludePath(includePath, filterOrigin)).toBe(expected);
         });
     });

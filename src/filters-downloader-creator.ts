@@ -24,7 +24,7 @@ import {
     stripKnownUrlCredentials,
     stripUrlCredentials,
 } from './common/url';
-import { resolveIncludePath } from './common/include-path';
+import { resolveIncludePath, FILE_URL_TARGET_REGEXP } from './common/include-path';
 
 /**
  * The utility tool resolves preprocessor directives in filter content.
@@ -293,6 +293,36 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      */
     const getFilterUrlOrigin = (url: string): string => {
         return url.substring(0, url.lastIndexOf('/'));
+    };
+
+    /**
+     * Returns the origin to resolve includes against.
+     *
+     * The origin is derived from the source in the same way as
+     * `getLocalFile()` derives it, so `downloadWithRaw()` applies the same
+     * include rule as `download()`. A `file:` source is loaded by
+     * `getLocalFile()` without a `filterOrigin`, because the source itself is
+     * the target. Its includes still need the directory of the source file to
+     * apply the containment rule, so the origin is derived here for the include
+     * step only. A plain local path and an extension URL get the same
+     * treatment.
+     *
+     * @param url Filter file URL.
+     * @param filterOrigin Origin used to download the filter, if known.
+     *
+     * @returns Origin to resolve includes against, or `undefined` when the
+     * source URL is empty.
+     */
+    const getIncludeFilterOrigin = (url: string, filterOrigin?: string): string | undefined => {
+        if (typeof filterOrigin === 'string') {
+            return filterOrigin;
+        }
+
+        if (!url) {
+            return undefined;
+        }
+
+        return getFilterUrlOrigin(url);
     };
 
     /**
@@ -572,7 +602,8 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      *
      * @param url The URL to validate.
      * @param filterUrlOrigin The expected origin URL. If provided, the function
-     * checks if the URL matches this origin.
+     * checks if the URL matches this origin. A local directory has no URL
+     * origin, so an absolute URL target never matches it.
      * @throws Throws an error if the URL is absolute and its origin doesn't
      * match the expected origin.
      */
@@ -581,7 +612,11 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             if (ABSOLUTE_URL_REGEXP.test(url)) {
                 // Include url is absolute
                 const urlOrigin = getUrlOrigin(url);
-                const filterOrigin = getUrlOrigin(filterUrlOrigin);
+                // A local directory has no URL origin, so an absolute URL
+                // target cannot match it.
+                const filterOrigin = ABSOLUTE_URL_REGEXP.test(filterUrlOrigin)
+                    ? getUrlOrigin(filterUrlOrigin)
+                    : null;
                 if (urlOrigin !== filterOrigin) {
                     throw new Error(`Include url is rejected with origin: ${urlOrigin}`);
                 }
@@ -610,8 +645,17 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         const includeTarget = line.substring(INCLUDE_DIRECTIVE.length).trim();
         let url = includeTarget;
 
-        if (ABSOLUTE_URL_REGEXP.test(url)) {
-            // Absolute URLs keep the existing validation and download flow.
+        // A relative path and an absolute `file:` URL follow the same
+        // containment rule. A `file:` target cannot go through `validateUrl()`:
+        // both `file:` origins are the string "null", so the origin check always
+        // passes. `resolveIncludePath()` converts such a target to a relative
+        // path, and `getLocalFile()` rejects an absolute `file:` URL that still
+        // has an origin. When the origin is unknown, a relative include or an
+        // absolute `file:` include is left to the platform loader, which does
+        // not prepend an origin to an absolute URL, so no doubled path appears.
+        if (!FILE_URL_TARGET_REGEXP.test(url) && ABSOLUTE_URL_REGEXP.test(url)) {
+            // Absolute non-`file:` URLs keep the existing validation and
+            // download flow.
             validateUrl(url, filterOrigin);
         } else if (typeof filterOrigin === 'string' && url !== '') {
             const resolvedIncludePath = resolveIncludePath(url, filterOrigin);
@@ -668,9 +712,11 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      *
      * When `filterOrigin` is not a string, the function does not know the
      * directory of the containing file. It skips the containment check and
-     * leaves a relative include to the platform file loader, which resolves
-     * it: the Node.js build from the current working directory, the browser
-     * build against the page URL.
+     * leaves a relative include or an absolute `file:` include to the platform
+     * file loader. A relative include resolves from the current working
+     * directory in the Node.js build and against the page URL in the browser
+     * build. The Node.js build reads a value as a filesystem path, so it cannot
+     * resolve an absolute `file:` include; only the browser build can.
      *
      * Rules are resolved one at a time in order. When an include fails, the
      * function rejects and does not fetch the remaining includes, so a started
@@ -826,12 +872,21 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      * @param downloadOptions Options to be applied while downloading the filter.
      * @returns A promise that returns an array of strings with rules when resolved or an Error if rejected.
      * @throws Error if validateChecksum flag is true and checksum is invalid.
+     * @throws Error if `url` is an absolute `file:` URL and `filterOrigin` is
+     * set, because the include flow must resolve it to a relative path first.
      */
     const getLocalFile = async (
         url: string,
         downloadOptions: DownloadOptions,
     ): Promise<DownloadResult> => {
         const { filterOrigin } = downloadOptions;
+
+        if (filterOrigin && FILE_URL_TARGET_REGEXP.test(url)) {
+            // An absolute `file:` URL target is complete. `resolveInclude()`
+            // must pass a path relative to the origin, so an absolute URL here
+            // would bypass the containment check.
+            throw new Error(`An absolute file URL cannot be resolved against the filter origin: '${url}'`);
+        }
 
         const urlToLoad = filterOrigin
             ? `${filterOrigin}/${url}`
@@ -990,7 +1045,11 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             throw new Error('Response is empty');
         }
 
-        const includesResult = await resolveConditionsAndIncludes(result.rawFilter, options, filterUrlOrigin);
+        const includesResult = await resolveConditionsAndIncludes(
+            result.rawFilter,
+            options,
+            getIncludeFilterOrigin(url, filterUrlOrigin),
+        );
 
         return {
             filter: includesResult,
@@ -1082,7 +1141,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         const resolveResult = await resolveConditionsAndIncludes(
             rawFilter,
             options,
-            filterUrlOrigin,
+            getIncludeFilterOrigin(url, filterUrlOrigin),
         );
 
         return {

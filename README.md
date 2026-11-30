@@ -161,8 +161,15 @@ that escapes it with `..`, a percent-encoded dot segment, or an encoded path
 separator. The library does not fetch the file and the rest of the filter still
 compiles.
 
+An absolute `file:` URL in a filter that is loaded from a `file:` URL follows
+the same rule. The library decodes and normalizes the path, resolves it inside
+the containing directory, and ignores a target outside that directory without a
+request. In a filter that is loaded from another source, the library ignores an
+absolute `file:` target and does not request it.
+
 An absolute URL from the same origin is allowed from any directory. An absolute
-URL from a different origin is rejected.
+URL from a different origin is rejected, except for a `file:` target, which the
+library ignores as described above.
 
 `!#include` directives are fetched one at a time in filter order. If an include
 fails, the library rejects and does not fetch the includes after it.
@@ -464,14 +471,18 @@ password, so pass such a value as `knownUrl`.
 Resolves an `!#include` path against the directory of the file that contains
 the directive. The result depends on the origin:
 
-- a local path or a `file:` origin returns the relative path to download;
+- a local path returns the relative path to download;
+- a `file:` origin returns the relative URL path to download;
 - a URL origin returns an absolute URL to download;
 - `null` means the target leaves that directory.
 
 For a URL origin the helper also accepts an absolute URL target and keeps it
-only when it stays on the same origin inside the directory. The library
-handles an absolute `!#include` target before calling this helper in its own
-flow, so a consumer that reuses the helper must handle both a path and a URL.
+only when it stays on the same origin inside the directory. For a `file:`
+origin the helper accepts an absolute `file:` URL target and returns a relative
+path. A `file:` target with any other origin returns `null`. An absolute
+`file:` target is returned as a relative URL path, so its segments are
+percent-encoded; a relative target against a local origin is normalized but is
+not percent-encoded.
 
 ```ts
 import { resolveIncludePath } from '@adguard/filters-downloader';
@@ -479,8 +490,17 @@ import { resolveIncludePath } from '@adguard/filters-downloader';
 resolveIncludePath('inclusion.txt', '/tmp/dir');
 // → 'inclusion.txt'
 
+resolveIncludePath('./sub//inclusion.txt', '/tmp/dir');
+// → 'sub/inclusion.txt'
+
 resolveIncludePath('sub/inclusion.txt', 'https://example.org/lists/main');
 // → 'https://example.org/lists/main/sub/inclusion.txt'
+
+resolveIncludePath('file:///lists/sub/inclusion.txt', 'file:///lists');
+// → 'sub/inclusion.txt'
+
+resolveIncludePath('file:///lists/a%20b.txt', 'file:///lists');
+// → 'a%20b.txt'
 
 resolveIncludePath('../secret.txt', '/tmp/dir');
 // → null

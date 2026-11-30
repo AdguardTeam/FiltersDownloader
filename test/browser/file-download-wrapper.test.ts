@@ -848,6 +848,213 @@ describe('browser file download wrapper', () => {
             expect(requestedUrls).toEqual([LOCAL_URL, includedUrl]);
         });
 
+        it.each([
+            { name: 'an absolute file URL include', fileName: 'included.txt' },
+            { name: 'an encoded absolute file URL include', fileName: 'a%23b.txt' },
+        ])('should resolve $name inside the filter directory', async ({ fileName }) => {
+            const includedUrl = `file:///filters/${fileName}`;
+            const requestedUrls: string[] = [];
+            vi.stubGlobal('XMLHttpRequest', createXhrConstructor({
+                responseUrl: LOCAL_URL,
+                contentByUrl: {
+                    [LOCAL_URL]: `||example.com^\n!#include ${includedUrl}`,
+                    [includedUrl]: '||included.com^',
+                },
+                requestedUrls,
+            }));
+
+            await expect(FiltersDownloader.download(LOCAL_URL, {}))
+                .resolves.toEqual(['||example.com^', '||included.com^']);
+            expect(requestedUrls).toEqual([LOCAL_URL, includedUrl]);
+        });
+
+        it('should resolve a file:-prefixed name as a relative include', async () => {
+            const includedUrl = 'file:///filters/file:notes.txt';
+            const requestedUrls: string[] = [];
+            vi.stubGlobal('XMLHttpRequest', createXhrConstructor({
+                responseUrl: LOCAL_URL,
+                contentByUrl: {
+                    [LOCAL_URL]: '||example.com^\n!#include file:notes.txt',
+                    [includedUrl]: '||included.com^',
+                },
+                requestedUrls,
+            }));
+
+            await expect(FiltersDownloader.download(LOCAL_URL, {}))
+                .resolves.toEqual(['||example.com^', '||included.com^']);
+            expect(requestedUrls).toEqual([LOCAL_URL, includedUrl]);
+        });
+
+        it('should ignore an absolute file URL include outside the filter directory', async () => {
+            const requestedUrls: string[] = [];
+            vi.stubGlobal('XMLHttpRequest', createXhrConstructor({
+                responseUrl: LOCAL_URL,
+                contentByUrl: {
+                    [LOCAL_URL]: '||example.com^\n!#include file:///other/included.txt\n||after.com^',
+                },
+                requestedUrls,
+            }));
+
+            await expect(FiltersDownloader.download(LOCAL_URL, {}))
+                .resolves.toEqual(['||example.com^', '||after.com^']);
+            expect(requestedUrls).toEqual([LOCAL_URL]);
+        });
+
+        it('should resolve an absolute file URL include in downloadWithRaw', async () => {
+            const includedUrl = 'file:///filters/included.txt';
+            const rawFilter = '||example.com^\n!#include file:///filters/included.txt\n||after.com^';
+            const requestedUrls: string[] = [];
+            vi.stubGlobal('XMLHttpRequest', createXhrConstructor({
+                responseUrl: LOCAL_URL,
+                contentByUrl: {
+                    [LOCAL_URL]: rawFilter,
+                    [includedUrl]: '||included.com^',
+                },
+                requestedUrls,
+            }));
+
+            await expect(FiltersDownloader.downloadWithRaw(LOCAL_URL, {}))
+                .resolves.toEqual({
+                    filter: ['||example.com^', '||included.com^', '||after.com^'],
+                    rawFilter,
+                    headers: undefined,
+                });
+            expect(requestedUrls).toEqual([LOCAL_URL, includedUrl]);
+        });
+
+        it('should ignore an absolute file URL include outside the filter directory in downloadWithRaw', async () => {
+            const rawFilter = '||example.com^\n!#include file:///other/included.txt\n||after.com^';
+            const requestedUrls: string[] = [];
+            vi.stubGlobal('XMLHttpRequest', createXhrConstructor({
+                responseUrl: LOCAL_URL,
+                contentByUrl: { [LOCAL_URL]: rawFilter },
+                requestedUrls,
+            }));
+
+            await expect(FiltersDownloader.downloadWithRaw(LOCAL_URL, {}))
+                .resolves.toEqual({
+                    filter: ['||example.com^', '||after.com^'],
+                    rawFilter,
+                    headers: undefined,
+                });
+            expect(requestedUrls).toEqual([LOCAL_URL]);
+        });
+
+        it('should resolve a relative include in a relative path filter in downloadWithRaw', async () => {
+            const sourceUrl = 'filters/filter.txt';
+            const includedUrl = 'filters/included.txt';
+            const rawFilter = '||example.com^\n!#include included.txt\n||after.com^';
+            const requestedUrls: string[] = [];
+            vi.stubGlobal('XMLHttpRequest', createXhrConstructor({
+                responseUrl: sourceUrl,
+                contentByUrl: {
+                    [sourceUrl]: rawFilter,
+                    [includedUrl]: '||included.com^',
+                },
+                requestedUrls,
+            }));
+
+            await expect(FiltersDownloader.downloadWithRaw(sourceUrl, {}))
+                .resolves.toEqual({
+                    filter: ['||example.com^', '||included.com^', '||after.com^'],
+                    rawFilter,
+                    headers: undefined,
+                });
+            expect(requestedUrls).toEqual([sourceUrl, includedUrl]);
+        });
+
+        it('should ignore an absolute file URL include in a relative path filter in downloadWithRaw', async () => {
+            const sourceUrl = 'filters/filter.txt';
+            const rawFilter = '||example.com^\n!#include file:///other/included.txt\n||after.com^';
+            const requestedUrls: string[] = [];
+            vi.stubGlobal('XMLHttpRequest', createXhrConstructor({
+                responseUrl: sourceUrl,
+                contentByUrl: { [sourceUrl]: rawFilter },
+                requestedUrls,
+            }));
+
+            await expect(FiltersDownloader.downloadWithRaw(sourceUrl, {}))
+                .resolves.toEqual({
+                    filter: ['||example.com^', '||after.com^'],
+                    rawFilter,
+                    headers: undefined,
+                });
+            expect(requestedUrls).toEqual([sourceUrl]);
+        });
+
+        it('should ignore an absolute file URL include in an extension URL filter in downloadWithRaw', async () => {
+            const sourceUrl = 'chrome-extension://extension-id/filters/filter.txt';
+            const rawFilter = '||example.com^\n!#include file:///other/included.txt\n||after.com^';
+            const requestedUrls: string[] = [];
+            vi.stubGlobal('XMLHttpRequest', createXhrConstructor({
+                responseUrl: sourceUrl,
+                contentByUrl: { [sourceUrl]: rawFilter },
+                requestedUrls,
+            }));
+
+            await expect(FiltersDownloader.downloadWithRaw(sourceUrl, {}))
+                .resolves.toEqual({
+                    filter: ['||example.com^', '||after.com^'],
+                    rawFilter,
+                    headers: undefined,
+                });
+            expect(requestedUrls).toEqual([sourceUrl]);
+        });
+
+        it('should reject an absolute URL include with a different origin in downloadWithRaw', async () => {
+            const includedUrl = 'https://example.org/included.txt';
+            const rawFilter = `||example.com^\n!#include ${includedUrl}\n||after.com^`;
+            const requestedUrls: string[] = [];
+            vi.stubGlobal('XMLHttpRequest', createXhrConstructor({
+                responseUrl: LOCAL_URL,
+                contentByUrl: { [LOCAL_URL]: rawFilter },
+                requestedUrls,
+            }));
+
+            await expect(FiltersDownloader.downloadWithRaw(LOCAL_URL, {}))
+                .rejects.toThrow('Include url is rejected with origin: https://example.org');
+            expect(requestedUrls).toEqual([LOCAL_URL]);
+        });
+
+        it('should reject another origin in a relative path filter in downloadWithRaw', async () => {
+            const sourceUrl = 'filters/filter.txt';
+            const includedUrl = 'https://example.org/included.txt';
+            const rawFilter = `||example.com^\n!#include ${includedUrl}\n||after.com^`;
+            const requestedUrls: string[] = [];
+            vi.stubGlobal('XMLHttpRequest', createXhrConstructor({
+                responseUrl: sourceUrl,
+                contentByUrl: { [sourceUrl]: rawFilter },
+                requestedUrls,
+            }));
+
+            await expect(FiltersDownloader.downloadWithRaw(sourceUrl, {}))
+                .rejects.toThrow('Include url is rejected with origin: https://example.org');
+            expect(requestedUrls).toEqual([sourceUrl]);
+        });
+
+        it('should resolve an absolute file URL include with no origin', async () => {
+            const includedUrl = 'file:///filters/included.txt';
+            const requestedUrls: string[] = [];
+            vi.stubGlobal('XMLHttpRequest', createXhrConstructor({
+                responseUrl: includedUrl,
+                contentByUrl: { [includedUrl]: '||included.com^' },
+                requestedUrls,
+            }));
+
+            await expect(FiltersDownloader.resolveIncludes(
+                ['!#include file:///filters/included.txt'],
+                undefined,
+            )).resolves.toEqual(['||included.com^']);
+            expect(requestedUrls).toEqual([includedUrl]);
+        });
+
+        it('should ignore an absolute file URL include with an empty origin', async () => {
+            await expect(FiltersDownloader.resolveIncludes(
+                ['!#include file:///filters/included.txt'],
+                '',
+            )).resolves.toEqual([]);
+        });
+
         it('should not read response headers for a local file URL', async () => {
             const xhrConstructor = createXhrConstructor({
                 responseUrl: LOCAL_URL,

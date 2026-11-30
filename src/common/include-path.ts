@@ -10,7 +10,13 @@ const SCHEME_PLACEHOLDER = 'http:';
  * Matches a `file:` URL. A `file:` URL is a local source, even though it is an
  * absolute URL.
  */
-const FILE_URL_REGEXP = /^file:/i;
+export const FILE_URL_REGEXP = /^file:/i;
+
+/**
+ * Matches a `file:` URL target with a separator or a drive letter after the
+ * scheme. A plain name such as `file:notes.txt` is a relative include.
+ */
+export const FILE_URL_TARGET_REGEXP = /^file:([/\\]|[a-zA-Z]:)/i;
 
 /**
  * Path segments that mean the current directory, including percent-encoded
@@ -346,6 +352,20 @@ const getRelativeLocalPath = (targetPath: string, directoryPath: string): string
 };
 
 /**
+ * Applies the separators of the filter origin to a relative path.
+ *
+ * @param relativePath Relative path with forward slashes.
+ * @param filterOrigin Directory of the file that contains the directive.
+ *
+ * @returns Relative path with the separators of the filter origin.
+ */
+const applyOriginSeparators = (relativePath: string, filterOrigin: string): string => {
+    return filterOrigin.includes('\\')
+        ? relativePath.replace(/\//g, '\\')
+        : relativePath;
+};
+
+/**
  * Resolves an include path against a local directory and checks that the
  * result stays inside that directory.
  *
@@ -361,7 +381,6 @@ const getRelativeLocalPath = (targetPath: string, directoryPath: string): string
  * the directory.
  */
 const resolveLocalIncludePath = (includePath: string, filterOrigin: string): string | null => {
-    const separator = filterOrigin.includes('\\') ? '\\' : '/';
     const directory = normalizeLocalPath(filterOrigin);
     const normalizedIncludePath = /^[\\/]/.test(includePath)
         ? includePath.replace(/^[\\/]+/, '')
@@ -374,11 +393,83 @@ const resolveLocalIncludePath = (includePath: string, filterOrigin: string): str
         return null;
     }
 
-    const relativePath = getRelativeLocalPath(target, directory);
+    return applyOriginSeparators(getRelativeLocalPath(target, directory), filterOrigin);
+};
 
-    return separator === '\\'
-        ? relativePath.replace(/\//g, '\\')
-        : relativePath;
+/**
+ * Decodes a percent-encoded path from a `file:` URL.
+ *
+ * @param pathname Encoded path.
+ *
+ * @returns Decoded path, or `null` if the encoding is malformed.
+ */
+const decodeFileUrlPath = (pathname: string): string | null => {
+    try {
+        return decodeURIComponent(pathname);
+    } catch {
+        return null;
+    }
+};
+
+/**
+ * Resolves an absolute `file:` include URL against a `file:` origin and checks
+ * that the result stays inside that directory.
+ *
+ * The function percent-decodes both paths and normalizes them before the
+ * containment check, so an encoded dot segment or separator cannot escape the
+ * directory. A target host that differs from the origin host points outside
+ * the directory. The URL parser normalizes `localhost` to an empty host, so a
+ * plain hostname comparison covers every local pair.
+ *
+ * @param includePath Absolute `file:` URL from the include directive.
+ * @param filterOrigin Directory URL of the file that contains the directive.
+ *
+ * @returns The relative path to download, or `null` if the target is outside
+ * the directory.
+ */
+const resolveFileUrlIncludePath = (includePath: string, filterOrigin: string): string | null => {
+    let originUrl: URL;
+    let targetUrl: URL;
+
+    try {
+        originUrl = new URL(filterOrigin);
+        targetUrl = new URL(includePath);
+    } catch {
+        return null;
+    }
+
+    // Both values are `file:` URLs: the caller checks the target against
+    // `FILE_URL_TARGET_REGEXP` and the origin against `FILE_URL_REGEXP`.
+    if (targetUrl.hostname !== originUrl.hostname) {
+        return null;
+    }
+
+    const decodedOriginPath = decodeFileUrlPath(originUrl.pathname);
+    const decodedTargetPath = decodeFileUrlPath(targetUrl.pathname);
+
+    if (decodedOriginPath === null || decodedTargetPath === null) {
+        return null;
+    }
+
+    const directory = normalizeLocalPath(decodedOriginPath);
+    const target = normalizeLocalPath(decodedTargetPath);
+    // A `file:` URL with a drive prefix is a Windows path, where the file
+    // system is usually case-insensitive.
+    const caseInsensitive = /^\/[a-zA-Z]:\//.test(directory);
+
+    if (!isInsideLocalDirectory(target, directory, caseInsensitive)) {
+        return null;
+    }
+
+    const relativePath = getRelativeLocalPath(target, directory);
+    // The caller inserts the result into a URL, so encode each segment and
+    // keep characters such as `#`, `?`, and `%` as path data.
+    const encodedRelativePath = relativePath
+        .split('/')
+        .map((segment) => encodeURIComponent(segment))
+        .join('/');
+
+    return applyOriginSeparators(encodedRelativePath, filterOrigin);
 };
 
 /**
@@ -390,10 +481,13 @@ const resolveLocalIncludePath = (includePath: string, filterOrigin: string): str
  * `..`. The caller must ignore such an include.
  *
  * A `file:` filter origin is a local source, so the result is a relative path.
+ * An absolute `file:` target is valid only against a `file:` origin, and the
+ * result stays inside the directory. A `file:` target with any other origin is
+ * outside the local directory, so the function returns `null` for it.
+ *
  * A URL origin returns an absolute URL. A URL origin also accepts an absolute
  * target and keeps it only when it stays on the same origin inside the
- * directory. The library handles an absolute `!#include` target before it
- * calls this function in its own flow.
+ * directory.
  *
  * @param includePath Path from the include directive.
  * @param filterOrigin Directory of the file that contains the directive.
@@ -402,6 +496,16 @@ const resolveLocalIncludePath = (includePath: string, filterOrigin: string): str
  * directory.
  */
 export const resolveIncludePath = (includePath: string, filterOrigin: string): string | null => {
+    if (FILE_URL_TARGET_REGEXP.test(includePath)) {
+        // A `file:` target is a local source. The containment check needs the
+        // local directory of the origin, so any other origin rejects it.
+        if (!FILE_URL_REGEXP.test(filterOrigin)) {
+            return null;
+        }
+
+        return resolveFileUrlIncludePath(includePath, filterOrigin);
+    }
+
     if (ABSOLUTE_URL_REGEXP.test(filterOrigin) && !FILE_URL_REGEXP.test(filterOrigin)) {
         return resolveUrlIncludePath(includePath, filterOrigin);
     }
