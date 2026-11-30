@@ -1,4 +1,6 @@
 // TODO rewrite this tests to vitest
+// Keep this file erasable for Node.js type stripping: no `enum`, `namespace` with values,
+// parameter properties, or `<T>value` casts.
 /* eslint-disable no-console */
 /* eslint-disable global-require */
 const mockFs = require('mock-fs');
