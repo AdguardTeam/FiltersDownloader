@@ -342,13 +342,11 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      * property exists; otherwise, returns `false`.
      */
     const resolveConditionConstant = (expression: string, definedExpressions?: DefinedExpressions): boolean => {
-        const trimmedExpression = expression.trim();
-
-        if (trimmedExpression === 'true') {
+        if (expression === 'true') {
             return true;
         }
 
-        const expressionAsKey = trimmedExpression as keyof DefinedExpressions;
+        const expressionAsKey = expression as keyof DefinedExpressions;
         if (definedExpressions?.[expressionAsKey] === true) {
             return true;
         }
