@@ -375,7 +375,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         }
 
         if (!checkBracketsBalance(expression)) {
-            throw new Error(`Invalid directives: Incorrect brackets: ${expression}`);
+            throw new Error('Invalid directives: Incorrect brackets');
         }
 
         // Replace bracketed expressions

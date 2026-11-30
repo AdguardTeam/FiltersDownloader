@@ -203,6 +203,25 @@ describe('FiltersDownloader', () => {
             )).toThrowError(new Error(mergeErrorDetails(errorDetails)));
         });
 
+        it('reports an incorrect bracket without repeating the expression', () => {
+            const rules = [
+                'always_included_rule',
+                '!#if (adguard',
+                '||example.com^',
+                '!#endif',
+            ];
+            const errorDetails = [
+                "Invalid directives: Incorrect brackets '!#if (adguard'",
+                'Context:',
+                '\talways_included_rule',
+                '\t!#if (adguard',
+            ];
+            expect(() => FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toThrowError(new Error(mergeErrorDetails(errorDetails)));
+        });
+
         it('failed to resolve the include directive', async () => {
             const nonExistentFilePath = path.resolve(__dirname, './resources/not_found_file.txt');
             const rules = [
