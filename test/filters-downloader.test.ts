@@ -149,6 +149,133 @@ describe('FiltersDownloader', () => {
         });
     });
 
+    describe('resolveConditions with nested conditions', () => {
+        it.each([
+            { outer: 'adguard', inner: 'adguard_ext_chromium', expected: ['inner_rule', 'outer_true_rule'] },
+            { outer: 'adguard', inner: 'adguard_ext_firefox', expected: ['outer_true_rule'] },
+            { outer: 'adguard_ext_firefox', inner: 'adguard_ext_chromium', expected: ['outer_false_rule'] },
+            { outer: 'adguard_ext_firefox', inner: 'adguard_ext_firefox', expected: ['outer_false_rule'] },
+        ])('resolves an outer `!#else` with `$outer` and `$inner`', ({ outer, inner, expected }) => {
+            const rules = [
+                `!#if ${outer}`,
+                `!#if ${inner}`,
+                'inner_rule',
+                '!#endif',
+                'outer_true_rule',
+                '!#else',
+                'outer_false_rule',
+                '!#endif',
+            ];
+
+            expect(FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toEqual(expected);
+        });
+
+        it.each([
+            { inner: 'adguard_ext_chromium', expected: ['nested_true_rule', 'outer_true_rule'] },
+            { inner: 'adguard_ext_firefox', expected: ['nested_false_rule', 'outer_true_rule'] },
+        ])('does not use a nested `!#else` as the outer else for `$inner`', ({ inner, expected }) => {
+            const rules = [
+                '!#if adguard',
+                `!#if ${inner}`,
+                'nested_true_rule',
+                '!#else',
+                'nested_false_rule',
+                '!#endif',
+                'outer_true_rule',
+                '!#else',
+                'outer_false_rule',
+                '!#endif',
+            ];
+
+            expect(FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toEqual(expected);
+        });
+
+        it.each([
+            { outer: 'adguard', expected: ['first_rule'] },
+            { outer: 'adguard_ext_firefox', expected: ['outer_false_rule'] },
+        ])('resolves sibling `!#if` blocks with the outer condition `$outer`', ({ outer, expected }) => {
+            const rules = [
+                `!#if ${outer}`,
+                '!#if adguard_ext_chromium',
+                'first_rule',
+                '!#endif',
+                '!#if adguard_ext_firefox',
+                'second_rule',
+                '!#endif',
+                '!#else',
+                'outer_false_rule',
+                '!#endif',
+            ];
+
+            expect(FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toEqual(expected);
+        });
+
+        it.each([
+            { defined: { adguard: true }, expected: ['Z'] },
+            { defined: { adguard_ext_firefox: true }, expected: [] },
+        ])('resolves the reported nested `!#if` case without an error', ({ defined, expected }) => {
+            const rules = [
+                '!#if adguard_ext_firefox',
+                '!#if adguard',
+                'Y',
+                '!#endif',
+                '!#else',
+                'Z',
+                '!#endif',
+            ];
+
+            expect(FiltersDownloader.resolveConditions(rules, defined)).toEqual(expected);
+        });
+
+        it.each([
+            { condition: 'adguard', expected: ['true_rule'] },
+            { condition: 'adguard_ext_firefox', expected: ['false_rule'] },
+        ])('keeps the existing `!#else` handling for `!#if $condition`', ({ condition, expected }) => {
+            const rules = [
+                `!#if ${condition}`,
+                'true_rule',
+                '!#else',
+                'false_rule',
+                '!#endif',
+            ];
+
+            expect(FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toEqual(expected);
+        });
+
+        it.each([
+            { inner: 'adguard_ext_chromium', expected: ['nested_true_rule', 'after_nested_rule'] },
+            { inner: 'adguard_ext_firefox', expected: ['nested_false_rule', 'after_nested_rule'] },
+        ])('keeps the existing `!#endif` handling for a nested `!#if` with `$inner`', ({ inner, expected }) => {
+            const rules = [
+                '!#if adguard',
+                `!#if ${inner}`,
+                'nested_true_rule',
+                '!#else',
+                'nested_false_rule',
+                '!#endif',
+                'after_nested_rule',
+                '!#endif',
+            ];
+
+            expect(FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toEqual(expected);
+        });
+    });
+
     describe('resolveConditions with empty operands', () => {
         it.each([
             // Trailing operators.

@@ -349,7 +349,18 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
 
             if (rule.startsWith(CONDITION_IF_DIRECTIVE_START)) {
                 stack.push(CONDITION_IF_DIRECTIVE_START);
+            } else if (
+                endDirective === CONDITION_ELSE_DIRECTIVE_START
+                && rule.startsWith(CONDITION_DIRECTIVE_END)
+            ) {
+                if (stack.length > 0) {
+                    stack.pop();
+                }
             } else if (rule.startsWith(endDirective)) {
+                if (endDirective === CONDITION_ELSE_DIRECTIVE_START && stack.length > 0) {
+                    // A nested `!#else` belongs to the nested `!#if`.
+                    continue;
+                }
                 if (stack.length > 0) {
                     stack.pop();
                 } else {
