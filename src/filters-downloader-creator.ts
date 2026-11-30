@@ -338,8 +338,8 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      * @param expression The conditional expression to resolve.
      * @param definedExpressions An object containing defined properties for evaluation.
      *
-     * @returns Returns `true` if the expression evaluates to `true` or a defined
-     * property exists; otherwise, returns `false`.
+     * @returns Returns `true` if the expression is `true` or its value in
+     * `definedExpressions` is `true`; otherwise, returns `false`.
      */
     const resolveConditionConstant = (expression: string, definedExpressions?: DefinedExpressions): boolean => {
         if (expression === 'true') {
