@@ -164,6 +164,9 @@ compiles.
 An absolute URL from the same origin is allowed from any directory. An absolute
 URL from a different origin is rejected.
 
+`!#include` directives are fetched one at a time in filter order. If an include
+fails, the library rejects and does not fetch the includes after it.
+
 ### Checksums
 
 A filter file may embed an MD5 checksum in its header (e.g.
@@ -287,7 +290,7 @@ const rawRules = [
 
 const compiled: string[] = await FiltersDownloader.compile(
     rawRules,
-    'https://example.org/filter.txt', // used to resolve relative !#include paths
+    'https://example.org', // directory for relative !#include paths
     { adguard_ext_firefox: true },
 );
 // → ['||firefox-only.example.org^', '||example.org^']
@@ -308,13 +311,14 @@ const filtered = FiltersDownloader.resolveConditions(rules, { adguard: true });
 
 ### `resolveIncludes(rules, filterOrigin?, definedExpressions?)`
 
-Fetches and inlines all `!#include` references. Does **not** evaluate
-`!#if` conditions.
+Fetches and inlines `!#include` references in filter order, stopping at the
+first failure. Does **not** evaluate `!#if` conditions in `rules`; conditions
+inside the included files are resolved.
 
 ```ts
 const expanded = await FiltersDownloader.resolveIncludes(
     rules,
-    'https://example.org/filter.txt',
+    'https://example.org', // directory for relative !#include paths
     { adguard: true },
 );
 ```

@@ -590,15 +590,15 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     };
 
     /**
-     * Validates and resolves include directive.
+     * Validates and resolves an include directive.
      *
-     * @param line Line with directive.
+     * @param line Line with the `!#include` directive.
      * @param filterOrigin Filter file URL origin or undefined.
      * @param definedExpressions An object with the defined properties.
      * @param context Previous lines for better error messages.
      * These properties might be used in pre-processor directives (`#if`, etc.).
      *
-     * @returns A promise that returns string with rules if resolved and Error if rejected.
+     * @returns A promise that resolves with the rules from the include.
      * @throws Error if failed to resolve the include directive.
      */
     const resolveInclude = async (
@@ -606,10 +606,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         filterOrigin?: string,
         definedExpressions?: DefinedExpressions,
         context?: string,
-    ): Promise<string | string[]> => {
-        if (line.indexOf(INCLUDE_DIRECTIVE) !== 0) {
-            return Promise.resolve(line);
-        }
+    ): Promise<string[]> => {
         const includeTarget = line.substring(INCLUDE_DIRECTIVE.length).trim();
         let url = includeTarget;
 
@@ -622,7 +619,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             if (resolvedIncludePath === null) {
                 // uBO ignores an include that points outside the directory of
                 // the file that contains the directive, and so do we.
-                return Promise.resolve([]);
+                return [];
             }
 
             url = resolvedIncludePath;
@@ -675,33 +672,52 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      * it: the Node.js build from the current working directory, the browser
      * build against the page URL.
      *
+     * Rules are resolved one at a time in order. When an include fails, the
+     * function rejects and does not fetch the remaining includes, so a started
+     * download is never left unobserved.
+     *
      * @param rules Array of rules.
      * @param filterOrigin Filter file URL origin, or `undefined` when the
      * directory is unknown. A `null` value is treated the same way.
      * @param definedExpressions An object with the defined expressions for conditions resolution.
      * These properties might be used in pre-processor directives (`#if`, etc.).
      *
-     * @returns A promise with rules when if resolved and Error if rejected.
+     * @returns A promise that resolves with the rules in filter order.
      */
     const resolveIncludes = async (
         rules: string[],
         filterOrigin?: string,
         definedExpressions?: DefinedExpressions,
     ): Promise<string[]> => {
-        const promises = rules.map((rule, index) => {
-            return resolveInclude(rule, filterOrigin, definedExpressions, getContext(rules, index));
-        });
+        const result: string[] = [];
+        // The rules are resolved one at a time on purpose. A promise for every
+        // rule starts every download before the first promise is awaited. If an
+        // include fails, the loop rejects and the remaining downloads are never
+        // observed, so their failures become unhandled promise rejections. Also,
+        // a promise for every rule freezes the Chromium browsers and the Electron
+        // apps built on them when a filter has more than about 110 000 rules,
+        // so `Promise.all` is not an option here. We can afford to resolve the
+        // rules sequentially.
+        for (let i = 0; i < rules.length; i += 1) {
+            const rule = rules[i];
 
-        let result: string[] = [];
-        // We do not use here Promise.all because it freezes the Chromium browsers and electron built on it, if there
-        // are more than 1_100_00 promises. Also, we consider that we can afford promises to be resolved sequentially.
-        for (let i = 0; i < promises.length; i += 1) {
+            if (rule.indexOf(INCLUDE_DIRECTIVE) !== 0) {
+                result.push(rule);
+                continue;
+            }
+
             // eslint-disable-next-line no-await-in-loop
-            const resolved = await promises[i];
-            if (Array.isArray(resolved)) {
-                result = result.concat(resolved);
-            } else {
-                result.push(resolved);
+            const includedRules = await resolveInclude(
+                rule,
+                filterOrigin,
+                definedExpressions,
+                getContext(rules, i),
+            );
+
+            // Pushing the rules one by one avoids an argument limit for a large
+            // include, and does not copy the rules collected so far.
+            for (let j = 0; j < includedRules.length; j += 1) {
+                result.push(includedRules[j]);
             }
         }
 
@@ -786,7 +802,10 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      * directory is unknown. A `null` value is treated the same way.
      * @param definedProperties An object with the defined properties.
      * These properties might be used in pre-processor directives (`#if`, etc.).
-     * @returns A promise that returns {string} with rules when if resolved and {Error} if rejected.
+     * @returns A promise that resolves with the rules after condition and include
+     * resolution. The promise rejects when an include fails.
+     * @throws Error if an `!#if` condition is invalid. The conditions are
+     * resolved before the promise is created, so this error is synchronous.
      */
     const compile = (
         rules: string[],

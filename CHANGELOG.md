@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CVE-2026-111497, fixed in 22.23.4, 24.22.1 and 26.12.1, and to the
   vulnerabilities fixed in the November 2026 security releases. The 22.x floor
   is 22.23.5, the Node.js version the CI image runs.
+- `!#include` directives are now fetched one at a time, so a filter with many
+  includes resolves more slowly.
 
 ### Deprecated
 
@@ -49,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   URL, for example
   `!#include sub/user:pass@example.org/missing.txt`. The message, the stack, and
   a nested error's `URL:` line contain the redacted resolved URL.
+- A failing `!#include` no longer leaves unhandled promise rejections for the
+  other includes in the same filter.
+- An `!#include` that fails now stops the resolution: the includes after it are
+  not fetched.
 - An `!#if` condition with an empty operand, for example `!#if adguard||` or
   `!#if unknown_platform&&`, now throws `Invalid directives: Empty condition`.
 - The error for an empty `!#if` condition or an incorrect bracket now names

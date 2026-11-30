@@ -16,6 +16,72 @@ import { server } from './server';
 import { mergeErrorDetails } from '../src/helpers/logger';
 import { getErrorChainText } from './helpers/get-error-chain-text';
 
+/**
+ * A promise together with the function that resolves it.
+ */
+interface Deferred<T> {
+    promise: Promise<T>;
+    resolve: (value: T) => void;
+}
+
+/**
+ * Unhandled promise rejections collected while a test runs.
+ */
+interface UnhandledRejectionTracker {
+    rejections: unknown[];
+    stop: () => void;
+}
+
+/**
+ * Creates a promise that the test resolves explicitly.
+ *
+ * @returns The promise and the function that resolves it.
+ */
+const createDeferred = <T>(): Deferred<T> => {
+    let resolveDeferred: (value: T) => void = () => undefined;
+    const promise = new Promise<T>((resolve) => {
+        resolveDeferred = resolve;
+    });
+
+    return { promise, resolve: resolveDeferred };
+};
+
+/**
+ * Starts collecting the unhandled promise rejections.
+ *
+ * @returns The collected rejections and the function that stops the collection.
+ */
+const trackUnhandledRejections = (): UnhandledRejectionTracker => {
+    const rejections: unknown[] = [];
+    const listener = (reason: unknown): void => {
+        rejections.push(reason);
+    };
+
+    process.on('unhandledRejection', listener);
+
+    return {
+        rejections,
+        stop: (): void => {
+            process.off('unhandledRejection', listener);
+        },
+    };
+};
+
+/**
+ * Gives the queued promise callbacks and the I/O events a chance to run.
+ *
+ * @returns A promise that resolves after the queued work runs.
+ */
+const flushPendingWork = async (): Promise<void> => {
+    // A released reply needs more than one event-loop turn to settle.
+    const turns = 10;
+
+    for (let turn = 0; turn < turns; turn += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => { setImmediate(resolve); });
+    }
+};
+
 const FilterCompilerConditionsConstants = {
     adguard: true,
     adguard_ext_chromium: true,
@@ -374,6 +440,98 @@ describe('FiltersDownloader', () => {
             expect((error as Error).message).toContain('Context:');
             expect((error as Error).message).toContain('!#include example.org/other.txt');
             expect(getErrorChainText(error)).not.toContain('S3cretPwd');
+        });
+    });
+
+    describe('unhandled rejections', () => {
+        afterEach(() => {
+            nock.cleanAll();
+        });
+
+        it('does not leave an unhandled rejection when a later include fails', async () => {
+            const host = 'http://example.org';
+            const secondIncludeReply = createDeferred<[number, string]>();
+            const scope = nock(host)
+                .get('/missing-1.txt')
+                .reply(404)
+                .get('/missing-2.txt')
+                // Hold the reply, so the test chooses when the second download ends.
+                .reply(() => secondIncludeReply.promise);
+            const tracker = trackUnhandledRejections();
+
+            try {
+                const rules = [
+                    `!#include ${host}/missing-1.txt`,
+                    `!#include ${host}/missing-2.txt`,
+                ];
+
+                const error = await FiltersDownloader.resolveIncludes(rules).catch((e: Error) => e);
+
+                // The failing include stops the loop, so the second include is never requested.
+                expect(scope.isDone()).toBe(false);
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toBe(mergeErrorDetails([
+                    `Failed to resolve the include directive '!#include ${host}/missing-1.txt'`,
+                    `\tResponse status for url ${host}/missing-1.txt is invalid: 404`,
+                ]));
+
+                // Release the held reply. If an implementation started the second
+                // download before the failure, its rejection is reported here.
+                secondIncludeReply.resolve([404, '']);
+                await flushPendingWork();
+
+                expect(tracker.rejections).toEqual([]);
+            } finally {
+                secondIncludeReply.resolve([404, '']);
+                await flushPendingWork();
+                tracker.stop();
+            }
+        });
+
+        it('stops at a failing include after the earlier includes resolve', async () => {
+            const host = 'http://example.org';
+            const lastIncludeReply = createDeferred<[number, string]>();
+            const scope = nock(host)
+                .get('/ok.txt')
+                .reply(200, '||ok.com^', { 'Content-Type': 'text/plain' })
+                .get('/missing.txt')
+                .reply(404)
+                .get('/never.txt')
+                // Hold the reply, so the test chooses when the last download ends.
+                .reply(() => lastIncludeReply.promise);
+            const tracker = trackUnhandledRejections();
+
+            try {
+                const error = await FiltersDownloader.resolveIncludes([
+                    `!#include ${host}/ok.txt`,
+                    `!#include ${host}/missing.txt`,
+                    `!#include ${host}/never.txt`,
+                ]).catch((e: Error) => e);
+
+                // The first include was fetched, and the failing one stopped the loop.
+                const pendingMocks = scope.pendingMocks();
+                expect(pendingMocks).toHaveLength(1);
+                expect(pendingMocks[0]).toContain('/never.txt');
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toBe(mergeErrorDetails([
+                    `Failed to resolve the include directive '!#include ${host}/missing.txt'`,
+                    'Context:',
+                    `\t!#include ${host}/ok.txt`,
+                    `\t!#include ${host}/missing.txt`,
+                    `\tResponse status for url ${host}/missing.txt is invalid: 404`,
+                ]));
+
+                // Release the held reply. If an implementation started the last
+                // download before the failure, its rejection is reported here.
+                lastIncludeReply.resolve([404, '']);
+                await flushPendingWork();
+
+                expect(tracker.rejections).toEqual([]);
+            } finally {
+                lastIncludeReply.resolve([404, '']);
+                await flushPendingWork();
+                tracker.stop();
+            }
         });
     });
 
