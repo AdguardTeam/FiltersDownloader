@@ -7,6 +7,8 @@ import {
     afterEach,
 } from 'vitest';
 import path from 'path';
+import os from 'os';
+import { pathToFileURL } from 'node:url';
 import fs from 'fs/promises';
 import nock from 'nock';
 import mockFs from 'mock-fs';
@@ -1173,6 +1175,60 @@ last.com`,
             await expect(async () => {
                 await FiltersDownloader.download('test/dir/rules.txt');
             }).rejects.toThrow(Error);
+        });
+
+        it('downloads a filter from a root file: URL', async () => {
+            const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'filters-downloader-'));
+            const filterPath = path.join(directory, 'main.txt');
+            await fs.writeFile(filterPath, '||main.com^');
+
+            try {
+                const list = await FiltersDownloader.download(pathToFileURL(filterPath).href);
+
+                expect(list).toEqual(['||main.com^']);
+            } finally {
+                await fs.rm(directory, { recursive: true, force: true });
+            }
+        });
+
+        it('resolves an absolute file: include inside the filter directory', async () => {
+            const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'filters-downloader-'));
+            const filterPath = path.join(directory, 'main.txt');
+            const includePath = path.join(directory, 'included.txt');
+            await fs.writeFile(
+                filterPath,
+                `||main.com^\n!#include ${pathToFileURL(includePath).href}`,
+            );
+            await fs.writeFile(includePath, '||included.com^');
+
+            try {
+                const list = await FiltersDownloader.download(pathToFileURL(filterPath).href);
+
+                expect(list).toEqual(['||main.com^', '||included.com^']);
+            } finally {
+                await fs.rm(directory, { recursive: true, force: true });
+            }
+        });
+
+        it('ignores an absolute file: include outside the filter directory', async () => {
+            const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'filters-downloader-'));
+            const filterDirectory = path.join(directory, 'filters');
+            const filterPath = path.join(filterDirectory, 'main.txt');
+            const secretPath = path.join(directory, 'secret.txt');
+            await fs.mkdir(filterDirectory);
+            await fs.writeFile(
+                filterPath,
+                `||main.com^\n!#include ${pathToFileURL(secretPath).href}\n||last.com^`,
+            );
+            await fs.writeFile(secretPath, '||secret.com^');
+
+            try {
+                const list = await FiltersDownloader.download(pathToFileURL(filterPath).href);
+
+                expect(list).toEqual(['||main.com^', '||last.com^']);
+            } finally {
+                await fs.rm(directory, { recursive: true, force: true });
+            }
         });
     });
 });

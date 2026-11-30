@@ -37,6 +37,7 @@ const nodeConfig = defineConfig({
         'path',
         'fs',
         'crypto',
+        'node:url',
     ],
     plugins: commonPlugins,
 });

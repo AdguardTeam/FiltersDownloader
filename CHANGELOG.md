@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Node.js build now loads a filter from a root `file:` URL, for example
+  `download('file:///tmp/filters/main.txt')`, instead of failing with `ENOENT`.
+  An absolute `file:` include inside the filter directory resolves in the
+  Node.js build too.
 - An absolute `file:` URL in an `!#include` directive no longer builds a
   doubled path. The library resolves the target inside the containing
   directory and requests the file once, for example

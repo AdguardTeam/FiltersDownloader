@@ -17,8 +17,10 @@
 
 import path from 'path';
 import fs from 'fs';
+import { fileURLToPath } from 'node:url';
 
 import { isContentTypeSupported, getContentTypeError } from '../common/content-type';
+import { FILE_URL_REGEXP } from '../common/include-path';
 import { type FileDownloadHeaders, type FileDownloadResult } from '../common/types';
 import {
     parseUrlCredentials,
@@ -118,15 +120,43 @@ const getExternalFile = async (url: string): Promise<FileDownloadResult> => {
 };
 
 /**
+ * Converts a local `file:` URL or a filesystem path to a filesystem path.
+ *
+ * @param url Local `file:` URL or filesystem path.
+ *
+ * @returns Filesystem path.
+ */
+const getLocalFilePath = (url: string): string => (
+    FILE_URL_REGEXP.test(url) ? fileURLToPath(url) : path.resolve(url)
+);
+
+/**
+ * Converts a value for error redaction and keeps the value if it cannot be
+ * converted, so a conversion error does not hide the original error.
+ *
+ * @param url Local `file:` URL or filesystem path.
+ *
+ * @returns Filesystem path, or the value itself if it is not a valid path.
+ */
+const getLocalPathForRedaction = (url: string): string => {
+    try {
+        return getLocalFilePath(url);
+    } catch {
+        return url;
+    }
+};
+
+/**
  * Get filter rules from the local path.
  *
- * @param url Local path.
+ * @param url Local path or local `file:` URL.
  * @returns A promise that returns file content and headers when resolved
  * and error if rejected.
  */
 const getLocalFile = async (url: string): Promise<FileDownloadResult> => {
     try {
-        const content = await fs.promises.readFile(path.resolve(url), 'utf-8');
+        const filePath = getLocalFilePath(url);
+        const content = await fs.promises.readFile(filePath, 'utf-8');
         return {
             content,
             headers: undefined,
@@ -135,9 +165,13 @@ const getLocalFile = async (url: string): Promise<FileDownloadResult> => {
         // The value can be a relative path, so a userinfo component without a
         // scheme is redacted too.
         const sanitizedUrl = stripKnownUrlCredentials(url);
+        // The filesystem error contains the path that was read, not the URL,
+        // so both forms are replaced.
+        const filePath = getLocalPathForRedaction(url);
+        const sanitizedFilePath = getLocalPathForRedaction(sanitizedUrl);
 
         throw redactErrorCredentials(error, [
-            [path.resolve(url), path.resolve(sanitizedUrl)],
+            [filePath, sanitizedFilePath],
             [url, sanitizedUrl],
         ]);
     }

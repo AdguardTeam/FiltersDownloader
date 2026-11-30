@@ -1,4 +1,8 @@
 import { Readable } from 'stream';
+import fs from 'fs/promises';
+import os from 'os';
+import nodePath from 'path';
+import { pathToFileURL } from 'node:url';
 
 import {
     afterAll,
@@ -425,6 +429,41 @@ describe('Node file download wrapper', () => {
     });
 
     describe('getLocalFile', () => {
+        it('returns content from a file: URL', async () => {
+            const directory = await fs.mkdtemp(nodePath.join(os.tmpdir(), 'filters-downloader-'));
+            const filePath = nodePath.join(directory, 'filter.txt');
+            await fs.writeFile(filePath, FILTER_CONTENT);
+
+            try {
+                const result = await getLocalFile(pathToFileURL(filePath).href);
+
+                expect(result).toEqual({
+                    content: FILTER_CONTENT,
+                    headers: undefined,
+                });
+            } finally {
+                await fs.rm(directory, { recursive: true, force: true });
+            }
+        });
+
+        it('does not leak credentials from a file: URL error', async () => {
+            const directory = await fs.mkdtemp(nodePath.join(os.tmpdir(), 'filters-downloader-'));
+            const filePath = nodePath.join(directory, 'user:secret@example.org', 'missing.txt');
+            await fs.mkdir(nodePath.dirname(filePath), { recursive: true });
+
+            try {
+                const error = await getLocalFile(pathToFileURL(filePath).href)
+                    .catch((e: unknown) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect(getErrorChainText(error)).not.toContain('secret');
+                expect((error as Error & { path?: string }).path)
+                    .toBe(nodePath.join(directory, 'example.org', 'missing.txt'));
+            } finally {
+                await fs.rm(directory, { recursive: true, force: true });
+            }
+        });
+
         it.each([
             {
                 name: 'one slash after the scheme',
