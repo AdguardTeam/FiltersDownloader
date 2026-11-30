@@ -83,6 +83,88 @@ describe('FiltersDownloader', () => {
         });
     });
 
+    describe('resolveConditions with empty operands', () => {
+        it.each([
+            // Trailing operators.
+            'adguard||',
+            'adguard&&',
+            'adguard ||',
+            'adguard &&',
+            // Leading operators.
+            '||adguard',
+            '&&adguard',
+            '|| adguard',
+            '&& adguard',
+            // Trailing operators with a false or unknown left operand.
+            'adguard_ext_firefox||',
+            'adguard_ext_firefox&&',
+            'unknown_platform||',
+            'unknown_platform&&',
+            'adguard_ext_firefox ||',
+            'adguard_ext_firefox &&',
+            'unknown_platform ||',
+            'unknown_platform &&',
+            // Operands after bracket replacement and behind `!`.
+            '(adguard||)',
+            '(adguard)||',
+            'adguard||(!)',
+            '!adguard||',
+            'adguard||( )',
+        ])('throws on an empty operand in `!#if %s`', (condition) => {
+            const directive = `!#if ${condition}`;
+            const rules = [
+                directive,
+                '||example.com^',
+                '!#endif',
+            ];
+            const errorDetails = [`Invalid directives: Empty condition '${directive}'`];
+
+            expect(() => FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toThrowError(new Error(mergeErrorDetails(errorDetails)));
+        });
+
+        it('includes the directive and the context in the error message', () => {
+            const rules = [
+                'always_included_rule',
+                '||example.com',
+                '!#if adguard||',
+                '||example.org^',
+                '!#endif',
+            ];
+            const errorDetails = [
+                "Invalid directives: Empty condition '!#if adguard||'",
+                'Context:',
+                '\talways_included_rule',
+                '\t||example.com',
+                '\t!#if adguard||',
+            ];
+
+            expect(() => FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toThrowError(new Error(mergeErrorDetails(errorDetails)));
+        });
+
+        it('includes the filter URL in an empty condition error', async () => {
+            nock('http://localhost:3000')
+                .get('/fixtures/empty-condition/filter.txt')
+                .reply(200, '!#if adguard||\n||example.com^\n!#endif', {
+                    'Content-Type': 'text/plain',
+                });
+
+            const error = await FiltersDownloader.download(
+                'http://localhost:3000/fixtures/empty-condition/filter.txt',
+                FilterCompilerConditionsConstants,
+            ).catch((e: Error) => e);
+
+            expect(error).toBeInstanceOf(Error);
+            expect((error as Error).message)
+                .toContain("URL: 'http://localhost:3000/fixtures/empty-condition'");
+        });
+    });
+
     describe('error message during `!#include` and condition directives resolving', () => {
         it('unexpected condition else branch', async () => {
             const rules = [
@@ -114,6 +196,25 @@ describe('FiltersDownloader', () => {
                 '\talways_included_rule',
                 '\tif_adguard_included_rule',
                 '\t!#endif',
+            ];
+            expect(() => FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toThrowError(new Error(mergeErrorDetails(errorDetails)));
+        });
+
+        it('reports an incorrect bracket without repeating the expression', () => {
+            const rules = [
+                'always_included_rule',
+                '!#if (adguard',
+                '||example.com^',
+                '!#endif',
+            ];
+            const errorDetails = [
+                "Invalid directives: Incorrect brackets '!#if (adguard'",
+                'Context:',
+                '\talways_included_rule',
+                '\t!#if (adguard',
             ];
             expect(() => FiltersDownloader.resolveConditions(
                 rules,
