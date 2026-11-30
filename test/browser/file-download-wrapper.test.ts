@@ -897,6 +897,47 @@ describe('browser file download wrapper', () => {
             expect(requestedUrls).toEqual([LOCAL_URL]);
         });
 
+        it('should resolve an absolute file URL include in downloadWithRaw', async () => {
+            const includedUrl = 'file:///filters/included.txt';
+            const rawFilter = '||example.com^\n!#include file:///filters/included.txt\n||after.com^';
+            const requestedUrls: string[] = [];
+            vi.stubGlobal('XMLHttpRequest', createXhrConstructor({
+                responseUrl: LOCAL_URL,
+                contentByUrl: {
+                    [LOCAL_URL]: rawFilter,
+                    [includedUrl]: '||included.com^',
+                },
+                requestedUrls,
+            }));
+
+            await expect(FiltersDownloader.downloadWithRaw(LOCAL_URL, {}))
+                .resolves.toEqual({
+                    filter: ['||example.com^', '||included.com^', '||after.com^'],
+                    rawFilter,
+                    headers: undefined,
+                });
+            expect(requestedUrls).toEqual([LOCAL_URL, includedUrl]);
+        });
+
+        it.each([
+            { name: 'no origin', filterOrigin: undefined },
+            { name: 'an empty origin', filterOrigin: '' },
+        ])('should resolve an absolute file URL include with $name', async ({ filterOrigin }) => {
+            const includedUrl = 'file:///filters/included.txt';
+            const requestedUrls: string[] = [];
+            vi.stubGlobal('XMLHttpRequest', createXhrConstructor({
+                responseUrl: includedUrl,
+                contentByUrl: { [includedUrl]: '||included.com^' },
+                requestedUrls,
+            }));
+
+            await expect(FiltersDownloader.resolveIncludes(
+                ['!#include file:///filters/included.txt'],
+                filterOrigin,
+            )).resolves.toEqual(['||included.com^']);
+            expect(requestedUrls).toEqual([includedUrl]);
+        });
+
         it('should not read response headers for a local file URL', async () => {
             const xhrConstructor = createXhrConstructor({
                 responseUrl: LOCAL_URL,

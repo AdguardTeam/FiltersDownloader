@@ -602,23 +602,32 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         let url = includeTarget;
 
         if (FILE_URL_TARGET_REGEXP.test(url)) {
-            // A `file:` URL is a local source, so it follows the same
-            // containment rule as a relative path. It must not go through
-            // validateUrl(): both `file:` origins are the string "null", so
-            // the origin check would pass and the target would stay absolute.
-            if (typeof filterOrigin !== 'string' || !FILE_URL_REGEXP.test(filterOrigin)) {
+            // A `file:` URL is a local source, so a known origin follows the
+            // same containment rule as a relative path. The target must not go
+            // through validateUrl(): both `file:` origins are the string
+            // "null", so the origin check would pass and the target would stay
+            // absolute, and getLocalFile() would prepend the origin to it.
+            if (filterOrigin && !FILE_URL_REGEXP.test(filterOrigin)) {
+                // A `file:` target under another origin is outside the local
+                // directory.
                 return Promise.resolve([]);
             }
 
-            const resolvedIncludePath = resolveIncludePath(url, filterOrigin);
+            if (filterOrigin) {
+                const resolvedIncludePath = resolveIncludePath(url, filterOrigin);
 
-            if (resolvedIncludePath === null) {
-                // uBO ignores an include that points outside the directory of
-                // the file that contains the directive, and so do we.
-                return Promise.resolve([]);
+                if (resolvedIncludePath === null) {
+                    // uBO ignores an include that points outside the directory
+                    // of the file that contains the directive, and so do we.
+                    return Promise.resolve([]);
+                }
+
+                url = resolvedIncludePath;
             }
 
-            url = resolvedIncludePath;
+            // When the origin is unknown, the absolute URL is left to the
+            // platform loader, as the relative branch does. The loader does not
+            // prepend an origin to an absolute URL, so no doubled path appears.
         } else if (ABSOLUTE_URL_REGEXP.test(url)) {
             // Absolute URLs keep the existing validation and download flow.
             validateUrl(url, filterOrigin);
@@ -677,9 +686,9 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      *
      * When `filterOrigin` is not a string, the function does not know the
      * directory of the containing file. It skips the containment check and
-     * leaves a relative include to the platform file loader, which resolves
-     * it: the Node.js build from the current working directory, the browser
-     * build against the page URL.
+     * leaves a relative include or an absolute `file:` include to the platform
+     * file loader, which resolves it: the Node.js build from the current
+     * working directory, the browser build against the page URL.
      *
      * @param rules Array of rules.
      * @param filterOrigin Filter file URL origin, or `undefined` when the
