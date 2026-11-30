@@ -99,8 +99,7 @@ pnpx vitest run test/checksum.test.ts
 After completing any code change, verify correctness by following these steps:
 
 1. **Run the linter, type checker, and markdown linter.** Execute `pnpm lint`. Fix all errors
-   before proceeding. (Note: pre-existing lint errors in `_qunit_tests_/` for
-   `../dist` imports are known — do not introduce new ones.)
+   before proceeding.
 
 2. **Run the full test suite.** Execute `pnpm test`. All tests must pass.
 

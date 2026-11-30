@@ -26,7 +26,6 @@ This guide explains how to set up the development environment, run
 - [Project Structure Overview](#project-structure-overview)
 - [Troubleshooting](#troubleshooting)
     - [`pnpm install` fails with an engine error](#pnpm-install-fails-with-an-engine-error)
-    - [Pre-existing lint errors in `_qunit_tests_/`](#pre-existing-lint-errors-in-_qunit_tests_)
     - [Vitest tests fail with "Cannot find module"](#vitest-tests-fail-with-cannot-find-module)
     - [`pnpm build` fails after dependency update](#pnpm-build-fails-after-dependency-update)
 - [Additional Resources](#additional-resources)
@@ -266,12 +265,6 @@ If pnpm is outside the required range, install a compatible version:
 ```bash
 npm install -g pnpm@10.33.4
 ```
-
-### Pre-existing lint errors in `_qunit_tests_/`
-
-The legacy QUnit test files import from `../dist` and produce known ESLint
-`import` errors. These are expected — do not introduce new ones, but you can
-ignore these specific warnings.
 
 ### Vitest tests fail with "Cannot find module"
 

@@ -1,4 +1,7 @@
 /* eslint-disable no-console */
+// This file and `filters-downloader.test.ts` run under Node.js type stripping,
+// which erases types only. Keep both files erasable: no `enum`, `namespace`
+// with values, constructor parameter properties, or `<T>value` casts.
 ((): void => {
     // eslint-disable-next-line global-require
     const testRunner = require('node-qunit');
@@ -15,10 +18,6 @@
             summary: true,
             // log global summary (all files)
             globalSummary: true,
-            // log coverage
-            coverage: true,
-            // log global coverage (all files)
-            globalCoverage: true,
             // log currently testing code file
             testing: false,
         },
@@ -26,7 +25,7 @@
         maxBlockDuration: 50 * 1000, // 50 seconds
     });
 
-    const testCallback = (err: Error, report: any): void => {
+    const testCallback = (err: Error | null, report: { failed: number }): void => {
         if (err) {
             console.error(err);
             process.exit(1);
@@ -39,6 +38,6 @@
 
     testRunner.run({
         code: './dist/index.js',
-        tests: './_qunit_tests_/filters-downloader.test.js',
+        tests: './_qunit_tests_/filters-downloader.test.ts',
     }, testCallback);
 })();
