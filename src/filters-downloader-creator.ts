@@ -850,6 +850,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      * These properties might be used in pre-processor directives (`#if`, etc.).
      * @returns A promise that resolves with the rules after condition and include
      * resolution. The promise rejects when a condition or an include fails.
+     * The conditions are validated only when `definedProperties` is passed.
      */
     const compile = async (
         rules: string[],

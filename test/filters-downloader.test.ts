@@ -233,11 +233,15 @@ describe('FiltersDownloader', () => {
 
     describe('compile() rejects directive errors instead of throwing', () => {
         it('returns a promise for an invalid directive', async () => {
-            const result = FiltersDownloader.compile(
-                ['!#endif'],
-                undefined,
-                FilterCompilerConditionsConstants,
-            );
+            let result: Promise<string[]> | undefined;
+
+            expect(() => {
+                result = FiltersDownloader.compile(
+                    ['!#endif'],
+                    undefined,
+                    FilterCompilerConditionsConstants,
+                );
+            }).not.toThrow();
 
             expect(result).toBeInstanceOf(Promise);
             await expect(result).rejects
@@ -296,6 +300,11 @@ describe('FiltersDownloader', () => {
                 undefined,
                 FilterCompilerConditionsConstants,
             )).resolves.toEqual(['||example.com^']);
+        });
+
+        it('does not validate conditions without defined properties', async () => {
+            await expect(FiltersDownloader.compile(['!#endif']))
+                .resolves.toEqual(['!#endif']);
         });
     });
 
