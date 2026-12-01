@@ -70,9 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The error for an empty `!#if` condition or an incorrect bracket now names
   the directive line and includes the context lines and, when known, the
   filter URL.
-- A nested `!#if` inside an `!#else` branch now resolves to the correct branch.
-  Previously the library could drop rules from the branch or fail the
-  resolution.
+- A conditional block that contains a nested `!#if` now resolves the outer
+  `!#else` to the correct branch, so the branch's rules are no longer dropped
+  and the resolution no longer fails.
 
 ### Security
 

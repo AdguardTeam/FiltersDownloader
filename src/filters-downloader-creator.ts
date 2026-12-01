@@ -342,13 +342,15 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         startIndex: number,
         endIndex: number,
     ): number => {
-        const stack: string[] = [];
+        // Tracks the open nested blocks. A value is `true` after the block
+        // has seen its `!#else`.
+        const stack: boolean[] = [];
 
         for (let i = startIndex; i < endIndex; i += 1) {
             const rule = rules[i];
 
             if (rule.startsWith(CONDITION_IF_DIRECTIVE_START)) {
-                stack.push(CONDITION_IF_DIRECTIVE_START);
+                stack.push(false);
             } else if (
                 endDirective === CONDITION_ELSE_DIRECTIVE_START
                 && rule.startsWith(CONDITION_DIRECTIVE_END)
@@ -358,7 +360,11 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
                 }
             } else if (rule.startsWith(endDirective)) {
                 if (endDirective === CONDITION_ELSE_DIRECTIVE_START && stack.length > 0) {
-                    // A nested `!#else` belongs to the nested `!#if`.
+                    if (stack[stack.length - 1]) {
+                        // A second `!#else` in the same nested block is invalid.
+                        return i;
+                    }
+                    stack[stack.length - 1] = true;
                     continue;
                 }
                 if (stack.length > 0) {

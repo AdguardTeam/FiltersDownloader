@@ -274,6 +274,54 @@ describe('FiltersDownloader', () => {
                 FilterCompilerConditionsConstants,
             )).toEqual(expected);
         });
+
+        it.each([
+            { inner: 'adguard_ext_chromium', expected: ['inner_true_rule'] },
+            { inner: 'adguard_ext_firefox', expected: ['inner_false_rule'] },
+        ])('resolves a nested `!#if` in an `!#else` branch for `$inner`', ({ inner, expected }) => {
+            const rules = [
+                '!#if adguard_ext_firefox',
+                'outer_true_rule',
+                '!#else',
+                `!#if ${inner}`,
+                'inner_true_rule',
+                '!#else',
+                'inner_false_rule',
+                '!#endif',
+                '!#endif',
+            ];
+
+            expect(FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toEqual(expected);
+        });
+
+        it.each([
+            { deepest: 'adguard_ext_chromium', expected: ['depth_3_true_rule', 'depth_2_rule', 'outer_true_rule'] },
+            { deepest: 'adguard_ext_edge', expected: ['depth_3_false_rule', 'depth_2_rule', 'outer_true_rule'] },
+        ])('resolves depth 3 nesting with `$deepest`', ({ deepest, expected }) => {
+            const rules = [
+                '!#if adguard',
+                '!#if adguard_ext_chromium',
+                `!#if ${deepest}`,
+                'depth_3_true_rule',
+                '!#else',
+                'depth_3_false_rule',
+                '!#endif',
+                'depth_2_rule',
+                '!#endif',
+                'outer_true_rule',
+                '!#else',
+                'outer_false_rule',
+                '!#endif',
+            ];
+
+            expect(FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toEqual(expected);
+        });
     });
 
     describe('resolveConditions with empty operands', () => {
@@ -389,6 +437,29 @@ describe('FiltersDownloader', () => {
                 '\talways_included_rule',
                 '\tif_adguard_included_rule',
                 '\t!#endif',
+            ];
+            expect(() => FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toThrowError(new Error(mergeErrorDetails(errorDetails)));
+        });
+
+        it('reports a duplicate nested `!#else`', () => {
+            const rules = [
+                '!#if adguard',
+                '!#if adguard_ext_chromium',
+                'v16',
+                'v6',
+                '!#else',
+                '!#else',
+                'v8',
+                '!#endif',
+                '!#else',
+                'v97',
+                '!#endif',
+            ];
+            const errorDetails = [
+                "Invalid directives: Condition end not found '!#if adguard_ext_chromium'",
             ];
             expect(() => FiltersDownloader.resolveConditions(
                 rules,
