@@ -371,8 +371,10 @@ const applyOriginSeparators = (relativePath: string, filterOrigin: string): stri
  *
  * A root-absolute path means a path inside the filter directory for local
  * sources. A `file:` URL is a local source, so its include path is returned
- * without the `file:` prefix. The returned path is relative to the directory,
- * so the existing local file loader can resolve it.
+ * without the `file:` prefix. The returned path is relative to the directory
+ * and uses forward slashes. A `file:` origin passes it to the URL encoder,
+ * and a plain local origin converts the separators with
+ * {@link applyOriginSeparators} before the local file loader reads the path.
  *
  * @param includePath Path from the include directive.
  * @param filterOrigin Directory of the file that contains the directive.
@@ -393,7 +395,7 @@ const resolveLocalIncludePath = (includePath: string, filterOrigin: string): str
         return null;
     }
 
-    return applyOriginSeparators(getRelativeLocalPath(target, directory), filterOrigin);
+    return getRelativeLocalPath(target, directory);
 };
 
 /**
@@ -410,6 +412,37 @@ const decodeFileUrlPath = (pathname: string): string | null => {
         return null;
     }
 };
+
+/**
+ * Encodes a relative path segment for use in a URL path.
+ *
+ * `encodeURI()` keeps path characters such as `:`, `@`, and `&` readable, but
+ * it also keeps `#` and `?`, which would end the path. They are encoded
+ * explicitly, and `%` is encoded by `encodeURI()`, so the loader decodes the
+ * value exactly once.
+ *
+ * @param segment Path segment.
+ *
+ * @returns Encoded path segment.
+ */
+const encodePathSegment = (segment: string): string => encodeURI(segment)
+    .replace(/#/g, '%23')
+    .replace(/\?/g, '%3F');
+
+/**
+ * Encodes a relative path for use as a URL path.
+ *
+ * Each segment is encoded separately, so separators stay separators and
+ * characters such as `#`, `?`, and `%` stay path data.
+ *
+ * @param relativePath Relative path with forward slashes.
+ *
+ * @returns Percent-encoded relative path.
+ */
+const encodeRelativePath = (relativePath: string): string => relativePath
+    .split('/')
+    .map((segment) => encodePathSegment(segment))
+    .join('/');
 
 /**
  * Resolves an absolute `file:` include URL against a `file:` origin and checks
@@ -463,13 +496,38 @@ const resolveFileUrlIncludePath = (includePath: string, filterOrigin: string): s
 
     const relativePath = getRelativeLocalPath(target, directory);
     // The caller inserts the result into a URL, so encode each segment and
-    // keep characters such as `#`, `?`, and `%` as path data.
-    const encodedRelativePath = relativePath
-        .split('/')
-        .map((segment) => encodeURIComponent(segment))
-        .join('/');
+    // keep characters such as `#`, `?`, and `%` as path data. A URL path uses
+    // forward slashes even when the origin is a Windows path, so the origin
+    // separators do not apply here.
+    return encodeRelativePath(relativePath);
+};
 
-    return applyOriginSeparators(encodedRelativePath, filterOrigin);
+/**
+ * Resolves a relative include against a `file:` origin and checks that the
+ * result stays inside that directory.
+ *
+ * The result is a relative URL path that the caller appends to the origin. A
+ * relative path in a `file:` URL is percent-encoded, so the local loader
+ * decodes it exactly once and keeps characters such as `#`, `?`, and `%` as
+ * part of the file name.
+ *
+ * @param includePath Relative path from the include directive.
+ * @param filterOrigin Directory URL of the file that contains the directive.
+ *
+ * @returns Encoded relative path to download, or `null` if the target is
+ * outside the directory.
+ */
+const resolveFileRelativeIncludePath = (
+    includePath: string,
+    filterOrigin: string,
+): string | null => {
+    const relativePath = resolveLocalIncludePath(includePath, filterOrigin);
+
+    if (relativePath === null) {
+        return null;
+    }
+
+    return encodeRelativePath(relativePath);
 };
 
 /**
@@ -480,7 +538,9 @@ const resolveFileUrlIncludePath = (includePath: string, filterOrigin: string): s
  * a target outside the directory, including any path that escapes it with
  * `..`. The caller must ignore such an include.
  *
- * A `file:` filter origin is a local source, so the result is a relative path.
+ * A `file:` filter origin is a local source, so the result is a relative URL
+ * path. Both an absolute `file:` target and a relative target are encoded
+ * segment by segment, so the caller can append the result to the origin URL.
  * An absolute `file:` target is valid only against a `file:` origin, and the
  * result stays inside the directory. A `file:` target with any other origin is
  * outside the local directory, so the function returns `null` for it.
@@ -506,9 +566,19 @@ export const resolveIncludePath = (includePath: string, filterOrigin: string): s
         return resolveFileUrlIncludePath(includePath, filterOrigin);
     }
 
-    if (ABSOLUTE_URL_REGEXP.test(filterOrigin) && !FILE_URL_REGEXP.test(filterOrigin)) {
+    if (FILE_URL_REGEXP.test(filterOrigin)) {
+        return resolveFileRelativeIncludePath(includePath, filterOrigin);
+    }
+
+    if (ABSOLUTE_URL_REGEXP.test(filterOrigin)) {
         return resolveUrlIncludePath(includePath, filterOrigin);
     }
 
-    return resolveLocalIncludePath(includePath, filterOrigin);
+    const localPath = resolveLocalIncludePath(includePath, filterOrigin);
+
+    if (localPath === null) {
+        return null;
+    }
+
+    return applyOriginSeparators(localPath, filterOrigin);
 };

@@ -1,4 +1,7 @@
 import { Readable } from 'stream';
+import fs from 'fs/promises';
+import nodePath from 'path';
+import { pathToFileURL } from 'node:url';
 
 import {
     afterAll,
@@ -14,6 +17,7 @@ import nock from 'nock';
 import { getExternalFile, getExternalFileHeaders, getLocalFile } from '../../src/node/file-download-wrapper';
 import { getErrorChainText } from '../helpers/get-error-chain-text';
 import { MALFORMED_PASSWORD_CASES } from '../helpers/malformed-password-cases';
+import { withTempDirectory } from '../helpers/with-temp-directory';
 
 const TEST_HOST = 'http://example.org';
 const TEST_PATH = '/filter.txt';
@@ -425,6 +429,85 @@ describe('Node file download wrapper', () => {
     });
 
     describe('getLocalFile', () => {
+        it('returns content from a file: URL', async () => {
+            await withTempDirectory(async (directory) => {
+                const filePath = nodePath.join(directory, 'filter.txt');
+                await fs.writeFile(filePath, FILTER_CONTENT);
+
+                const result = await getLocalFile(pathToFileURL(filePath).href);
+
+                expect(result).toEqual({
+                    content: FILTER_CONTENT,
+                    headers: undefined,
+                });
+            });
+        });
+
+        it.each([
+            {
+                name: 'a non-local host',
+                url: 'file://example.org/filter.txt',
+            },
+            {
+                name: 'an encoded separator',
+                url: 'file:///tmp/filter%2Flist.txt',
+            },
+            {
+                name: 'a malformed escape',
+                url: 'file:///tmp/filter%GGlist.txt',
+            },
+        ])('reports the source URL when a file: URL cannot be converted: $name', async ({ url }) => {
+            const error = await getLocalFile(url).catch((e: unknown) => e);
+
+            expect(error).toBeInstanceOf(Error);
+            expect((error as Error).message).toContain(url);
+        });
+
+        it('does not leak credentials when a file: URL cannot be converted', async () => {
+            const url = 'file://user:secret@example.org/filter.txt';
+            const error = await getLocalFile(url).catch((e: unknown) => e);
+
+            expect(error).toBeInstanceOf(Error);
+            expect(getErrorChainText(error)).not.toContain('secret');
+            expect((error as Error).message).toContain('file://example.org/filter.txt');
+        });
+
+        it.skipIf(process.platform === 'win32')(
+            'does not leak credentials from a file: URL error',
+            async () => {
+                await withTempDirectory(async (directory) => {
+                    const filePath = nodePath.join(directory, 'user:secret@example.org', 'missing.txt');
+
+                    const error = await getLocalFile(pathToFileURL(filePath).href)
+                        .catch((e: unknown) => e);
+
+                    expect(error).toBeInstanceOf(Error);
+                    expect(getErrorChainText(error)).not.toContain('secret');
+                    expect((error as Error & { path?: string }).path)
+                        .toBe(nodePath.join(directory, 'example.org', 'missing.txt'));
+                });
+            },
+        );
+
+        it.skipIf(process.platform === 'win32')(
+            'does not leak percent-encoded credentials from a file: URL error',
+            async () => {
+                await withTempDirectory(async (directory) => {
+                    const filePath = nodePath.join(directory, 'user:secret@example.org', 'missing.txt');
+                    const encodedUrl = pathToFileURL(filePath).href
+                        .replace('user:secret@example.org', 'user%3Asecret%40example.org');
+
+                    const error = await getLocalFile(encodedUrl).catch((e: unknown) => e);
+
+                    expect(error).toBeInstanceOf(Error);
+                    expect(getErrorChainText(error)).not.toContain('secret');
+                    expect(getErrorChainText(error)).not.toContain('user%3Asecret%40example.org');
+                    expect((error as Error & { path?: string }).path)
+                        .toBe(nodePath.join(directory, 'example.org', 'missing.txt'));
+                });
+            },
+        );
+
         it.each([
             {
                 name: 'one slash after the scheme',

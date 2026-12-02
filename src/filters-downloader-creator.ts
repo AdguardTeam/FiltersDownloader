@@ -233,7 +233,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
 
     const INCLUDE_DIRECTIVE = '!#include';
 
-    const REGEXP_EXTERNAL_ABSOLUTE_URL = /^((?!file)[a-z]+:\/\/|\/\/)/i;
+    const REGEXP_EXTERNAL_ABSOLUTE_URL = /^((?!file:)[a-z]+:\/\/|\/\/)/i;
 
     /**
      * Checks if the opening and closing brackets in a string are balanced.
@@ -732,8 +732,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      * leaves a relative include or an absolute `file:` include to the platform
      * file loader. A relative include resolves from the current working
      * directory in the Node.js build and against the page URL in the browser
-     * build. The Node.js build reads a value as a filesystem path, so it cannot
-     * resolve an absolute `file:` include; only the browser build can.
+     * build. The Node.js build reads an absolute `file:` URL as a local file.
      *
      * Rules are resolved one at a time in order. When an include fails, the
      * function rejects and does not fetch the remaining includes, so a started
@@ -866,11 +865,10 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      * @param definedProperties An object with the defined properties.
      * These properties might be used in pre-processor directives (`#if`, etc.).
      * @returns A promise that resolves with the rules after condition and include
-     * resolution. The promise rejects when an include fails.
-     * @throws Error if an `!#if` condition is invalid. The conditions are
-     * resolved before the promise is created, so this error is synchronous.
+     * resolution. The promise rejects when a condition or an include fails.
+     * The conditions are validated only when `definedProperties` is passed.
      */
-    const compile = (
+    const compile = async (
         rules: string[],
         filterOrigin?: string,
         definedProperties?: DefinedExpressions,
@@ -883,9 +881,10 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     };
 
     /**
-     * Gets filter rules from a local path and resolves pre-processor directives.
+     * Gets filter rules from a local path or a `file:` URL and resolves
+     * pre-processor directives.
      *
-     * @param url Path to the local file.
+     * @param url Path to the local file or an absolute `file:` URL.
      * @param downloadOptions Options to be applied while downloading the filter.
      * @returns A promise that returns an array of strings with rules when resolved or an Error if rejected.
      * @throws Error if validateChecksum flag is true and checksum is invalid.
