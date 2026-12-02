@@ -82,6 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The error for an empty `!#if` condition or an incorrect bracket now names
   the directive line and includes the context lines and, when known, the
   filter URL.
+- An include no longer keeps a `! Diff-Path:` line from its first 50 lines when
+  it contains two or more such lines in a row.
 
 ### Security
 

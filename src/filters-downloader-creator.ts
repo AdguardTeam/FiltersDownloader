@@ -697,14 +697,24 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         }
 
         const MAX_LINES_TO_SCAN = 50;
-        // Math.min inside for loop, because filter.length changes
-        for (let i = 0; i < Math.min(MAX_LINES_TO_SCAN, filter.length); i += 1) {
-            if (filter[i].trim().startsWith('! Diff-Path:')) {
-                filter.splice(i, 1);
+        const filterWithoutDiffPath: string[] = [];
+
+        // Build a new array instead of splicing the source filter, so that a
+        // removed line cannot shift the next one past the loop index. The scan
+        // covers only the first MAX_LINES_TO_SCAN kept lines: a removed header
+        // does not advance the scan, so consecutive headers are removed too,
+        // and every line after the scanned range is kept unchanged.
+        for (let i = 0; i < filter.length; i += 1) {
+            const filterLine = filter[i];
+            const isDiffPath = filterLine.trim().startsWith('! Diff-Path:');
+            const isAfterScanRange = filterWithoutDiffPath.length >= MAX_LINES_TO_SCAN;
+
+            if (isAfterScanRange || !isDiffPath) {
+                filterWithoutDiffPath.push(filterLine);
             }
         }
 
-        return filter;
+        return filterWithoutDiffPath;
     };
 
     /**
