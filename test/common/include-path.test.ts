@@ -248,6 +248,36 @@ const localCases: IncludePathCase[] = [
         expected: null,
     },
     {
+        name: 'resolves an absolute file URL include under a Windows local path origin',
+        includePath: 'file:///C:/lists/main/inclusion.txt',
+        filterOrigin: 'C:\\lists\\main',
+        expected: 'inclusion.txt',
+    },
+    {
+        name: 'resolves an absolute file URL include in a subdirectory under a Windows local path origin',
+        includePath: 'file:///C:/lists/main/sub/inclusion.txt',
+        filterOrigin: 'C:\\lists\\main',
+        expected: 'sub\\inclusion.txt',
+    },
+    {
+        name: 'ignores an absolute file URL include outside a Windows local path origin',
+        includePath: 'file:///C:/lists/secret.txt',
+        filterOrigin: 'C:\\lists\\main',
+        expected: null,
+    },
+    {
+        name: 'resolves a relative include in a Windows drive root',
+        includePath: 'inclusion.txt',
+        filterOrigin: 'C:',
+        expected: 'inclusion.txt',
+    },
+    {
+        name: 'resolves an absolute file URL include in a Windows drive root',
+        includePath: 'file:///C:/inclusion.txt',
+        filterOrigin: 'C:',
+        expected: 'inclusion.txt',
+    },
+    {
         name: 'resolves an include in the current directory',
         includePath: 'inclusion.txt',
         filterOrigin: '.',

@@ -1105,6 +1105,16 @@ describe('FiltersDownloader', () => {
                 expected: '/filters',
             },
             {
+                name: 'a POSIX directory name containing a backslash',
+                url: '/filters/a\\b.txt',
+                expected: '/filters',
+            },
+            {
+                name: 'a POSIX directory name containing a hash',
+                url: '/filters/a#b/main.txt',
+                expected: '/filters/a#b',
+            },
+            {
                 name: 'a forward-slash Windows path',
                 url: 'C:/filters/main.txt',
                 expected: 'C:/filters',
@@ -1115,8 +1125,53 @@ describe('FiltersDownloader', () => {
                 expected: 'C:\\filters',
             },
             {
+                name: 'a Windows path with mixed separators',
+                url: 'C:/filters\\main.txt',
+                expected: 'C:/filters',
+            },
+            {
+                name: 'a UNC path',
+                url: '\\\\server\\share\\filters\\main.txt',
+                expected: '\\\\server\\share\\filters',
+            },
+            {
+                name: 'a Windows path with a trailing separator',
+                url: 'C:\\filters\\',
+                expected: 'C:\\filters',
+            },
+            {
+                name: 'a file in a Windows drive root',
+                url: 'C:\\rules.txt',
+                expected: 'C:',
+            },
+            {
+                name: 'a URL with a backslash in the query',
+                url: 'https://example.org/filters/main.txt?v=1\\x',
+                expected: 'https://example.org/filters',
+            },
+            {
+                name: 'a URL with a backslash in the fragment',
+                url: 'https://example.org/filters/main.txt#C:\\x',
+                expected: 'https://example.org/filters',
+            },
+            {
+                name: 'a URL with a slash in the query',
+                url: 'https://example.org/filters/main.txt?v=1/x',
+                expected: 'https://example.org/filters',
+            },
+            {
+                name: 'a file URL with a backslash in the query',
+                url: 'file:///C:/filters/main.txt?v=1\\x',
+                expected: 'file:///C:/filters',
+            },
+            {
                 name: 'a path without a separator',
                 url: 'main.txt',
+                expected: '',
+            },
+            {
+                name: 'an empty value',
+                url: '',
                 expected: '',
             },
         ])('returns the directory of $name', ({ url, expected }) => {
@@ -1307,6 +1362,43 @@ last.com`,
                 expect(list).toEqual(['example.com', 'last.com']);
             });
 
+            it('resolves a relative include from a drive root', async () => {
+                mockFs({
+                    'C:\\rules.txt': `example.com
+!#include include.txt`,
+                    'C:/include.txt': 'include.com',
+                });
+
+                const list = await FiltersDownloader.download('C:\\rules.txt');
+
+                expect(list).toEqual(['example.com', 'include.com']);
+            });
+
+            it('resolves an absolute file: include inside a backslash path source directory', async () => {
+                mockFs({
+                    'C:\\filters\\rules.txt': `example.com
+!#include file:///C:/filters/include.txt`,
+                    'C:\\filters/include.txt': 'include.com',
+                });
+
+                const list = await FiltersDownloader.download('C:\\filters\\rules.txt');
+
+                expect(list).toEqual(['example.com', 'include.com']);
+            });
+
+            it('ignores an absolute file: include outside a backslash path source directory', async () => {
+                mockFs({
+                    'C:\\filters\\rules.txt': `example.com
+!#include file:///C:/secret.txt
+last.com`,
+                    'C:\\secret.txt': 'secret.com',
+                });
+
+                const list = await FiltersDownloader.download('C:\\filters\\rules.txt');
+
+                expect(list).toEqual(['example.com', 'last.com']);
+            });
+
             it('resolves an absolute file: include inside a backslash file: source directory', async () => {
                 await withTempDirectory(async (directory) => {
                     const filterPath = path.join(directory, 'main.txt');
@@ -1343,6 +1435,26 @@ last.com`,
                 });
             });
         });
+
+        it.skipIf(process.platform === 'win32')(
+            'resolves an include next to a POSIX file name with a backslash',
+            async () => {
+                await withTempDirectory(async (directory) => {
+                    const filterPath = path.join(directory, 'a\\b.txt');
+                    const includePath = path.join(directory, 'include.txt');
+                    await fs.writeFile(
+                        filterPath,
+                        `example.com
+!#include include.txt`,
+                    );
+                    await fs.writeFile(includePath, 'include.com');
+
+                    const list = await FiltersDownloader.download(filterPath);
+
+                    expect(list).toEqual(['example.com', 'include.com']);
+                });
+            },
+        );
 
         it('resolves a relative include when the filter origin is null', async () => {
             // mock file system

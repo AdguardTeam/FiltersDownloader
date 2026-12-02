@@ -24,7 +24,7 @@ import {
     stripKnownUrlCredentials,
     stripUrlCredentials,
 } from './common/url';
-import { resolveIncludePath, FILE_URL_TARGET_REGEXP } from './common/include-path';
+import { resolveIncludePath, FILE_URL_TARGET_REGEXP, isWindowsPath } from './common/include-path';
 
 /**
  * The utility tool resolves preprocessor directives in filter content.
@@ -236,6 +236,11 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     const REGEXP_EXTERNAL_ABSOLUTE_URL = /^((?!file:)[a-z]+:\/\/|\/\/)/i;
 
     /**
+     * Matches a URL with a scheme or a protocol-relative prefix.
+     */
+    const URL_PREFIX_REGEXP = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+
+    /**
      * Checks if the opening and closing brackets in a string are balanced.
      *
      * @param str The input string to check for bracket balance.
@@ -288,14 +293,24 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     /**
      * Get the `filterOrigin` from url for relative path resolve.
      *
-     * The origin is everything before the last forward slash or backslash, so
-     * the function supports both URL separators and Windows path separators.
+     * The origin is everything before the last path separator: the last forward
+     * slash, or the last backslash for a Windows path. A query or fragment is
+     * not part of the directory. A backslash in a POSIX name or in a URL query
+     * or fragment is data, not a separator.
      *
      * @param url Filter file URL or local path.
      * @returns Valid origin url without a trailing slash.
      */
     const getFilterUrlOrigin = (url: string): string => {
-        return url.substring(0, Math.max(url.lastIndexOf('/'), url.lastIndexOf('\\')));
+        const isLocalPath = !URL_PREFIX_REGEXP.test(url) || isWindowsPath(url);
+        const separatorSource = isLocalPath ? url : url.replace(/[?#].*$/, '');
+        const lastSlash = separatorSource.lastIndexOf('/');
+        const lastBackslash = isWindowsPath(separatorSource)
+            || FILE_URL_TARGET_REGEXP.test(separatorSource)
+            ? separatorSource.lastIndexOf('\\')
+            : -1;
+
+        return url.substring(0, Math.max(lastSlash, lastBackslash));
     };
 
     /**

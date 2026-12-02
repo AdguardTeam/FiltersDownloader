@@ -156,14 +156,19 @@ const resolveUrlIncludePath = (includePath: string, filterOrigin: string): strin
 };
 
 /**
+ * Matches a Windows drive root with a forward slash, for example `C:/`.
+ */
+const DRIVE_ROOT_PATH_REGEXP = /^[a-zA-Z]:\/$/;
+
+/**
  * Checks whether a local path uses Windows separators or a drive prefix.
  *
  * @param path Local path.
  *
  * @returns `true` if the path is a Windows path.
  */
-const isWindowsPath = (path: string): boolean => {
-    return /^[a-zA-Z]:[\\/]/.test(path) || (path.includes('\\') && !path.includes('/'));
+export const isWindowsPath = (path: string): boolean => {
+    return /^[a-zA-Z]:(?:[\\/]|$)/.test(path) || (path.includes('\\') && !path.includes('/'));
 };
 
 /**
@@ -228,8 +233,8 @@ const normalizeLocalPath = (path: string): string => {
 };
 
 /**
- * Removes trailing slashes from a normalized local path, except for the root
- * path.
+ * Removes trailing slashes from a normalized local path, except for the POSIX
+ * root and a Windows drive root.
  *
  * @param path Normalized local path.
  *
@@ -238,7 +243,7 @@ const normalizeLocalPath = (path: string): string => {
 const stripTrailingSlashes = (path: string): string => {
     let result = path;
 
-    while (result.length > 1 && result.endsWith('/')) {
+    while (result.length > 1 && result.endsWith('/') && !DRIVE_ROOT_PATH_REGEXP.test(result)) {
         result = result.slice(0, -1);
     }
 
@@ -324,7 +329,11 @@ const isInsideLocalDirectory = (
         return isInsideRelativeDirectory(comparableTarget, comparableDirectory);
     }
 
-    return comparableTarget.startsWith(`${comparableDirectory}/`);
+    const directoryPrefix = comparableDirectory.endsWith('/')
+        ? comparableDirectory
+        : `${comparableDirectory}/`;
+
+    return comparableTarget !== comparableDirectory && comparableTarget.startsWith(directoryPrefix);
 };
 
 /**
@@ -346,6 +355,10 @@ const getRelativeLocalPath = (targetPath: string, directoryPath: string): string
 
     if (directory === '/') {
         return target.slice(1);
+    }
+
+    if (directory.endsWith('/')) {
+        return target.slice(directory.length);
     }
 
     return target.slice(directory.length + 1);
@@ -503,6 +516,55 @@ const resolveFileUrlIncludePath = (includePath: string, filterOrigin: string): s
 };
 
 /**
+ * Resolves an absolute `file:` include URL against a Windows local path origin.
+ *
+ * A plain Windows source path is not a URL, so it cannot go through
+ * {@link resolveFileUrlIncludePath}. The file URL path is decoded and compared
+ * with the source directory as a local path instead. The result is a local
+ * relative path with the separators of the origin, not a URL path.
+ *
+ * @param includePath Absolute `file:` URL from the include directive.
+ * @param filterOrigin Windows local directory of the file that contains the directive.
+ *
+ * @returns The relative path to download, or `null` if the target is outside
+ * the directory.
+ */
+const resolveFileUrlIncludePathForLocalOrigin = (
+    includePath: string,
+    filterOrigin: string,
+): string | null => {
+    let targetUrl: URL;
+
+    try {
+        targetUrl = new URL(includePath);
+    } catch {
+        return null;
+    }
+
+    // A host other than the local host points outside the local path.
+    if (targetUrl.hostname !== '') {
+        return null;
+    }
+
+    const decodedTargetPath = decodeFileUrlPath(targetUrl.pathname);
+
+    if (decodedTargetPath === null) {
+        return null;
+    }
+
+    // A `file:` URL pathname starts with a slash before a drive letter.
+    const localTargetPath = decodedTargetPath.replace(/^\/([a-zA-Z]:\/)/, '$1');
+    const directory = normalizeLocalPath(filterOrigin);
+    const target = normalizeLocalPath(localTargetPath);
+
+    if (!isInsideLocalDirectory(target, directory, isWindowsPath(filterOrigin))) {
+        return null;
+    }
+
+    return applyOriginSeparators(getRelativeLocalPath(target, directory), filterOrigin);
+};
+
+/**
  * Resolves a relative include against a `file:` origin and checks that the
  * result stays inside that directory.
  *
@@ -541,9 +603,10 @@ const resolveFileRelativeIncludePath = (
  * A `file:` filter origin is a local source, so the result is a relative URL
  * path. Both an absolute `file:` target and a relative target are encoded
  * segment by segment, so the caller can append the result to the origin URL.
- * An absolute `file:` target is valid only against a `file:` origin, and the
- * result stays inside the directory. A `file:` target with any other origin is
- * outside the local directory, so the function returns `null` for it.
+ * An absolute `file:` target is valid against a `file:` origin or a Windows
+ * local path origin, and the result stays inside the directory. A `file:`
+ * target with any other origin is outside the local directory, so the function
+ * returns `null` for it.
  *
  * A URL origin returns an absolute URL. A URL origin also accepts an absolute
  * target and keeps it only when it stays on the same origin inside the
@@ -559,11 +622,15 @@ export const resolveIncludePath = (includePath: string, filterOrigin: string): s
     if (FILE_URL_TARGET_REGEXP.test(includePath)) {
         // A `file:` target is a local source. The containment check needs the
         // local directory of the origin, so any other origin rejects it.
-        if (!FILE_URL_REGEXP.test(filterOrigin)) {
-            return null;
+        if (FILE_URL_REGEXP.test(filterOrigin)) {
+            return resolveFileUrlIncludePath(includePath, filterOrigin);
         }
 
-        return resolveFileUrlIncludePath(includePath, filterOrigin);
+        if (isWindowsPath(filterOrigin)) {
+            return resolveFileUrlIncludePathForLocalOrigin(includePath, filterOrigin);
+        }
+
+        return null;
     }
 
     if (FILE_URL_REGEXP.test(filterOrigin)) {
