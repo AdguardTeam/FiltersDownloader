@@ -7,6 +7,7 @@ import {
     afterEach,
 } from 'vitest';
 import path from 'path';
+import { pathToFileURL } from 'node:url';
 import fs from 'fs/promises';
 import nock from 'nock';
 import mockFs from 'mock-fs';
@@ -15,6 +16,7 @@ import { FiltersDownloader } from '../src';
 import { server } from './server';
 import { mergeErrorDetails } from '../src/helpers/logger';
 import { getErrorChainText } from './helpers/get-error-chain-text';
+import { withTempDirectory } from './helpers/with-temp-directory';
 
 /**
  * A promise together with the function that resolves it.
@@ -1173,6 +1175,104 @@ last.com`,
             await expect(async () => {
                 await FiltersDownloader.download('test/dir/rules.txt');
             }).rejects.toThrow(Error);
+        });
+
+        it('downloads a filter from a root file: URL', async () => {
+            await withTempDirectory(async (directory) => {
+                const filterPath = path.join(directory, 'main.txt');
+                await fs.writeFile(filterPath, '||main.com^');
+
+                const list = await FiltersDownloader.download(pathToFileURL(filterPath).href);
+
+                expect(list).toEqual(['||main.com^']);
+            });
+        });
+
+        it('resolves an absolute file: include inside the filter directory', async () => {
+            await withTempDirectory(async (directory) => {
+                const filterPath = path.join(directory, 'main.txt');
+                const includePath = path.join(directory, 'included.txt');
+                await fs.writeFile(
+                    filterPath,
+                    `||main.com^\n!#include ${pathToFileURL(includePath).href}`,
+                );
+                await fs.writeFile(includePath, '||included.com^');
+
+                const list = await FiltersDownloader.download(pathToFileURL(filterPath).href);
+
+                expect(list).toEqual(['||main.com^', '||included.com^']);
+            });
+        });
+
+        it('ignores an absolute file: include outside the filter directory', async () => {
+            await withTempDirectory(async (directory) => {
+                const filterDirectory = path.join(directory, 'filters');
+                const filterPath = path.join(filterDirectory, 'main.txt');
+                const secretPath = path.join(directory, 'secret.txt');
+                await fs.mkdir(filterDirectory);
+                await fs.writeFile(
+                    filterPath,
+                    `||main.com^\n!#include ${pathToFileURL(secretPath).href}\n||last.com^`,
+                );
+                await fs.writeFile(secretPath, '||secret.com^');
+
+                const list = await FiltersDownloader.download(pathToFileURL(filterPath).href);
+
+                expect(list).toEqual(['||main.com^', '||last.com^']);
+            });
+        });
+
+        it('resolves relative file: includes with special characters in the name', async () => {
+            const includes = [
+                { name: 'hash#name.txt', rule: '||hash.com^' },
+                { name: 'percent%name.txt', rule: '||percent.com^' },
+            ];
+
+            // A question mark is not a valid character in a Windows file name.
+            if (process.platform !== 'win32') {
+                includes.push({ name: 'question?name.txt', rule: '||question.com^' });
+            }
+
+            await withTempDirectory(async (directory) => {
+                const filterPath = path.join(directory, 'main.txt');
+                await fs.writeFile(
+                    filterPath,
+                    [
+                        '||main.com^',
+                        ...includes.map(({ name }) => `!#include ${name}`),
+                    ].join('\n'),
+                );
+                await Promise.all(includes.map(({ name, rule }) => (
+                    fs.writeFile(path.join(directory, name), rule)
+                )));
+
+                const list = await FiltersDownloader.download(pathToFileURL(filterPath).href);
+
+                expect(list).toEqual([
+                    '||main.com^',
+                    ...includes.map(({ rule }) => rule),
+                ]);
+            });
+        });
+
+        it('treats a file:-prefixed relative name as a local path', async () => {
+            mockFs({
+                'file:notes.txt': '||relative.com^',
+            });
+
+            const list = await FiltersDownloader.download('file:notes.txt');
+
+            expect(list).toEqual(['||relative.com^']);
+        });
+
+        it.each([
+            'files://example.org/filter.txt',
+            'filex://example.org/filter.txt',
+        ])('requests a scheme that only starts with file as an external URL: %s', async (url) => {
+            const error = await FiltersDownloader.download(url).catch((e: unknown) => e);
+
+            expect(error).toBeInstanceOf(Error);
+            expect((error as Error).message).toBe(`Failed to request url '${url}'`);
         });
     });
 });

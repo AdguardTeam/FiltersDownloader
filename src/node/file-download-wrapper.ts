@@ -17,8 +17,10 @@
 
 import path from 'path';
 import fs from 'fs';
+import { fileURLToPath } from 'node:url';
 
 import { isContentTypeSupported, getContentTypeError } from '../common/content-type';
+import { FILE_URL_TARGET_REGEXP } from '../common/include-path';
 import { type FileDownloadHeaders, type FileDownloadResult } from '../common/types';
 import {
     parseUrlCredentials,
@@ -118,15 +120,41 @@ const getExternalFile = async (url: string): Promise<FileDownloadResult> => {
 };
 
 /**
+ * Converts a local `file:` URL or a filesystem path to a filesystem path.
+ *
+ * A plain name such as `file:notes.txt` is a relative include, not a `file:`
+ * URL, so it keeps the filesystem path behavior.
+ *
+ * @param url Absolute local `file:` URL or filesystem path.
+ *
+ * @returns Filesystem path.
+ */
+const getLocalFilePath = (url: string): string => (
+    FILE_URL_TARGET_REGEXP.test(url) ? fileURLToPath(url) : path.resolve(url)
+);
+
+/**
  * Get filter rules from the local path.
  *
- * @param url Local path.
+ * @param url Local path or local `file:` URL.
  * @returns A promise that returns file content and headers when resolved
  * and error if rejected.
  */
 const getLocalFile = async (url: string): Promise<FileDownloadResult> => {
+    let filePath: string;
+
     try {
-        const content = await fs.promises.readFile(path.resolve(url), 'utf-8');
+        filePath = getLocalFilePath(url);
+    } catch (error) {
+        // A `fileURLToPath()` error does not contain the source value, so the
+        // message names the URL and the redacted cause keeps the details.
+        throw new Error(`Failed to read local file '${stripKnownUrlCredentials(url)}'`, {
+            cause: redactErrorCredentials(error, url),
+        });
+    }
+
+    try {
+        const content = await fs.promises.readFile(filePath, 'utf-8');
         return {
             content,
             headers: undefined,
@@ -135,9 +163,14 @@ const getLocalFile = async (url: string): Promise<FileDownloadResult> => {
         // The value can be a relative path, so a userinfo component without a
         // scheme is redacted too.
         const sanitizedUrl = stripKnownUrlCredentials(url);
+        // The filesystem error contains the path that was read, not the URL,
+        // so both forms are replaced. The sanitized path comes from the
+        // decoded path, because the URL may percent-encode the userinfo
+        // separators.
+        const sanitizedFilePath = stripKnownUrlCredentials(filePath);
 
         throw redactErrorCredentials(error, [
-            [path.resolve(url), path.resolve(sanitizedUrl)],
+            [filePath, sanitizedFilePath],
             [url, sanitizedUrl],
         ]);
     }

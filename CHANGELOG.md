@@ -36,6 +36,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Node.js build now loads a filter from a root `file:` URL, for example
+  `download('file:///tmp/filters/main.txt')`. An absolute `file:` include inside
+  the filter directory resolves in the Node.js build too when the filter is
+  itself loaded from a `file:` URL.
+- A relative include under a `file:` origin keeps `#`, `?`, and `%` in its
+  file name.
+- A source URL with a scheme that starts with `file` but is not `file:`, for
+  example `files://example.org/filter.txt`, is now requested as an external URL
+  instead of read as a local path.
 - An absolute `file:` URL in an `!#include` directive no longer builds a
   doubled path. The library resolves the target inside the containing
   directory and requests the file once, for example

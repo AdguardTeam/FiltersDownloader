@@ -480,9 +480,9 @@ For a URL origin the helper also accepts an absolute URL target and keeps it
 only when it stays on the same origin inside the directory. For a `file:`
 origin the helper accepts an absolute `file:` URL target and returns a relative
 path. A `file:` target with any other origin returns `null`. An absolute
-`file:` target is returned as a relative URL path, so its segments are
-percent-encoded; a relative target against a local origin is normalized but is
-not percent-encoded.
+`file:` target and a relative target under a `file:` origin are returned as a
+relative URL path, so their segments are percent-encoded; a relative target
+against a plain local origin is normalized but is not percent-encoded.
 
 ```ts
 import { resolveIncludePath } from '@adguard/filters-downloader';
@@ -501,6 +501,9 @@ resolveIncludePath('file:///lists/sub/inclusion.txt', 'file:///lists');
 
 resolveIncludePath('file:///lists/a%20b.txt', 'file:///lists');
 // → 'a%20b.txt'
+
+resolveIncludePath('a#b.txt', 'file:///lists');
+// → 'a%23b.txt'
 
 resolveIncludePath('../secret.txt', '/tmp/dir');
 // → null

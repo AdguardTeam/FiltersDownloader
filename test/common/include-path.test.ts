@@ -332,10 +332,52 @@ const localCases: IncludePathCase[] = [
         expected: null,
     },
     {
+        name: 'encodes a relative include with a hash under a file URL origin',
+        includePath: 'a#b.txt',
+        filterOrigin: 'file:///filters',
+        expected: 'a%23b.txt',
+    },
+    {
+        name: 'encodes a relative include with a question mark under a file URL origin',
+        includePath: 'a?b.txt',
+        filterOrigin: 'file:///filters',
+        expected: 'a%3Fb.txt',
+    },
+    {
+        name: 'encodes a relative include with a percent sign under a file URL origin',
+        includePath: '100%.txt',
+        filterOrigin: 'file:///filters',
+        expected: '100%25.txt',
+    },
+    {
+        name: 'encodes a relative include with an encoded percent sign under a file URL origin',
+        includePath: 'a%20b.txt',
+        filterOrigin: 'file:///filters',
+        expected: 'a%2520b.txt',
+    },
+    {
+        name: 'encodes a relative include with a space under a file URL origin',
+        includePath: 'a b.txt',
+        filterOrigin: 'file:///filters',
+        expected: 'a%20b.txt',
+    },
+    {
         name: 'resolves an include in a Windows file URL directory',
         includePath: 'inclusion.txt',
         filterOrigin: 'file:///C:/lists/main',
         expected: 'inclusion.txt',
+    },
+    {
+        name: 'keeps forward slashes in a relative include under a file URL origin with a backslash',
+        includePath: 'inner/inclusion.txt',
+        filterOrigin: 'file:///C:/lists\\main',
+        expected: 'inner/inclusion.txt',
+    },
+    {
+        name: 'keeps forward slashes in an absolute file URL include under an origin with a backslash',
+        includePath: 'file:///C:/lists/main/inner/inclusion.txt',
+        filterOrigin: 'file:///C:/lists\\main',
+        expected: 'inner/inclusion.txt',
     },
     {
         name: 'resolves an include in the file URL origin root',
