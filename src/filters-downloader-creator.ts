@@ -288,11 +288,14 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     /**
      * Get the `filterOrigin` from url for relative path resolve.
      *
-     * @param url Filter file URL.
+     * The origin is everything before the last forward slash or backslash, so
+     * the function supports both URL separators and Windows path separators.
+     *
+     * @param url Filter file URL or local path.
      * @returns Valid origin url without a trailing slash.
      */
     const getFilterUrlOrigin = (url: string): string => {
-        return url.substring(0, url.lastIndexOf('/'));
+        return url.substring(0, Math.max(url.lastIndexOf('/'), url.lastIndexOf('\\')));
     };
 
     /**

@@ -36,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `getFilterUrlOrigin()` now returns the directory of a Windows path with
+  backslash separators. A relative `!#include` in a filter loaded from such a
+  path resolves inside the filter directory.
+- An absolute `file:` include inside a filter directory written with a
+  backslash separator now resolves.
 - The Node.js build now loads a filter from a root `file:` URL, for example
   `download('file:///tmp/filters/main.txt')`. An absolute `file:` include inside
   the filter directory resolves in the Node.js build too when the filter is

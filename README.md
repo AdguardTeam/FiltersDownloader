@@ -334,9 +334,9 @@ const expanded = await FiltersDownloader.resolveIncludes(
 
 ### `getFilterUrlOrigin(url)`
 
-Returns the base directory URL of `url` (everything before the last `/`, so the
-result has no trailing slash). Used internally to resolve relative `!#include`
-paths.
+Returns the base directory URL of `url` (everything before the last `/` or
+`\`, so the result has no trailing slash). Used internally to resolve relative
+`!#include` paths.
 
 ```ts
 FiltersDownloader.getFilterUrlOrigin('https://example.org/path/filter.txt');

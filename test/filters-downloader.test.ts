@@ -1097,6 +1097,33 @@ describe('FiltersDownloader', () => {
         });
     });
 
+    describe('getFilterUrlOrigin', () => {
+        it.each([
+            {
+                name: 'a POSIX path',
+                url: '/filters/main.txt',
+                expected: '/filters',
+            },
+            {
+                name: 'a forward-slash Windows path',
+                url: 'C:/filters/main.txt',
+                expected: 'C:/filters',
+            },
+            {
+                name: 'a backslash Windows path',
+                url: 'C:\\filters\\main.txt',
+                expected: 'C:\\filters',
+            },
+            {
+                name: 'a path without a separator',
+                url: 'main.txt',
+                expected: '',
+            },
+        ])('returns the directory of $name', ({ url, expected }) => {
+            expect(FiltersDownloader.getFilterUrlOrigin(url)).toBe(expected);
+        });
+    });
+
     describe('download local files', () => {
         afterEach(() => {
             // restore the file system
@@ -1225,6 +1252,96 @@ last.com`,
             const list = await FiltersDownloader.download('test/dir/rules.txt');
 
             expect(list).toEqual(['example.com', 'last.com']);
+        });
+
+        describe('backslash paths', () => {
+            it('resolves a relative include from a backslash path', async () => {
+                mockFs({
+                    'C:\\filters\\rules.txt': `example.com
+!#include include.txt`,
+                    'C:\\filters/include.txt': 'include.com',
+                });
+
+                const list = await FiltersDownloader.download('C:\\filters\\rules.txt');
+
+                expect(list).toEqual(['example.com', 'include.com']);
+            });
+
+            it('resolves a relative include in a subdirectory from a backslash path', async () => {
+                mockFs({
+                    'C:\\filters\\rules.txt': `example.com
+!#include sub\\include.txt`,
+                    'C:\\filters/sub\\include.txt': 'include.com',
+                });
+
+                const list = await FiltersDownloader.download('C:\\filters\\rules.txt');
+
+                expect(list).toEqual(['example.com', 'include.com']);
+            });
+
+            it('resolves a relative include from a backslash path in downloadWithRaw', async () => {
+                mockFs({
+                    'C:\\filters\\rules.txt': `example.com
+!#include include.txt`,
+                    'C:\\filters/include.txt': 'include.com',
+                });
+
+                const { filter } = await FiltersDownloader.downloadWithRaw(
+                    'C:\\filters\\rules.txt',
+                    { force: true },
+                );
+
+                expect(filter).toEqual(['example.com', 'include.com']);
+            });
+
+            it('ignores a relative include that escapes a backslash path', async () => {
+                mockFs({
+                    'C:\\filters\\rules.txt': `example.com
+!#include ..\\secret.txt
+last.com`,
+                    'C:\\secret.txt': 'secret.com',
+                });
+
+                const list = await FiltersDownloader.download('C:\\filters\\rules.txt');
+
+                expect(list).toEqual(['example.com', 'last.com']);
+            });
+
+            it('resolves an absolute file: include inside a backslash file: source directory', async () => {
+                await withTempDirectory(async (directory) => {
+                    const filterPath = path.join(directory, 'main.txt');
+                    const includePath = path.join(directory, 'included.txt');
+                    await fs.writeFile(
+                        filterPath,
+                        `||main.com^\n!#include ${pathToFileURL(includePath).href}`,
+                    );
+                    await fs.writeFile(includePath, '||included.com^');
+
+                    const filterUrl = pathToFileURL(filterPath).href.replace(/\/([^/]+)$/, '\\$1');
+                    const list = await FiltersDownloader.download(filterUrl);
+
+                    expect(list).toEqual(['||main.com^', '||included.com^']);
+                });
+            });
+
+            it('ignores an absolute file: include outside a backslash file: source directory', async () => {
+                await withTempDirectory(async (directory) => {
+                    const filterDirectory = path.join(directory, 'filters');
+                    const filterPath = path.join(filterDirectory, 'main.txt');
+                    const secretPath = path.join(directory, 'secret.txt');
+                    await fs.mkdir(filterDirectory);
+                    await fs.writeFile(
+                        filterPath,
+                        `||main.com^\n!#include ${pathToFileURL(secretPath).href}\n||last.com^`,
+                    );
+                    await fs.writeFile(secretPath, '||secret.com^');
+
+                    const filterUrl = pathToFileURL(filterPath).href.replace(/\/([^/]+)$/, '\\$1');
+                    const list = await FiltersDownloader.download(filterUrl);
+
+                    expect(list).toEqual(['||main.com^', '||last.com^']);
+                });
+            });
         });
 
         it('resolves a relative include when the filter origin is null', async () => {
