@@ -1099,9 +1099,9 @@ describe('FiltersDownloader', () => {
                 expect(scope.isDone()).toBe(true);
             });
 
-            it('removes diff paths at the scan limit from included filter', async () => {
+            it('removes consecutive diff paths after many header lines from included filter', async () => {
                 const basePath = 'http://localhost:3000';
-                const fixtureDir = 'fixtures/06_diff_path_at_scan_limit';
+                const fixtureDir = 'fixtures/06_diff_path_after_many_headers';
                 const url = new URL(`./${fixtureDir}/filter.txt`, basePath).toString();
 
                 const scope = nock(basePath)
@@ -1133,6 +1133,42 @@ describe('FiltersDownloader', () => {
                 expect(filter.some((line) => line.startsWith('! Diff-Path:'))).toBe(false);
                 expect(filter).toContain('||included-at-limit.com^');
                 expect(filter).toHaveLength(53);
+                expect(scope.isDone()).toBe(true);
+            });
+
+            it('removes diff path after fifty header lines from included filter', async () => {
+                const basePath = 'http://localhost:3000';
+                const fixtureDir = 'fixtures/07_diff_path_after_fifty_headers';
+                const url = new URL(`./${fixtureDir}/filter.txt`, basePath).toString();
+
+                const scope = nock(basePath)
+                    .get(`/${fixtureDir}/filter.txt`)
+                    .once()
+                    .replyWithFile(200, path.resolve(__dirname, `${fixtureDir}/filter.txt`), {
+                        'Content-Type': 'text/plain',
+                    });
+
+                scope
+                    .get(`/${fixtureDir}/filter_2.txt`)
+                    .once()
+                    .replyWithFile(200, path.resolve(__dirname, `${fixtureDir}/filter_2.txt`), {
+                        'Content-Type': 'text/plain',
+                    });
+
+                const prevRawFilter = await fs.readFile(
+                    path.resolve(__dirname, `${fixtureDir}/filter_v1.0.0.txt`),
+                    'utf-8',
+                );
+
+                const { filter } = await FiltersDownloader.downloadWithRaw(url, {
+                    force: false,
+                    rawFilter: prevRawFilter,
+                });
+
+                expect(filter).not.toContain('! Diff-Path: patches/after-fifty.patch');
+                expect(filter.some((line) => line.startsWith('! Diff-Path:'))).toBe(false);
+                expect(filter).toContain('||included-after-fifty.com^');
+                expect(filter).toHaveLength(54);
                 expect(scope.isDone()).toBe(true);
             });
         });

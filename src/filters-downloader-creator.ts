@@ -696,20 +696,36 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             );
         }
 
-        const MAX_LINES_TO_SCAN = 50;
-        const filterWithoutDiffPath: string[] = [];
+        const DIFF_PATH_HEADER = '! Diff-Path:';
 
-        // Build a new array instead of splicing the source filter, so that a
-        // removed line cannot shift the next one past the loop index. The scan
-        // covers only the first MAX_LINES_TO_SCAN kept lines: a removed header
-        // does not advance the scan, so consecutive headers are removed too,
-        // and every line after the scanned range is kept unchanged.
-        for (let i = 0; i < filter.length; i += 1) {
+        // A header can belong only to the leading comment block. Stop the scan
+        // at the first rule, so a large filter does not pay for a scan of all
+        // its rules. The original array is returned when it has no such header,
+        // so an include without a header is not copied.
+        let headerEnd = 0;
+        while (headerEnd < filter.length && filter[headerEnd].trim().startsWith('!')) {
+            headerEnd += 1;
+        }
+
+        let firstDiffPathIndex = -1;
+        for (let i = 0; i < headerEnd; i += 1) {
+            if (filter[i].trim().startsWith(DIFF_PATH_HEADER)) {
+                firstDiffPathIndex = i;
+                break;
+            }
+        }
+
+        if (firstDiffPathIndex === -1) {
+            return filter;
+        }
+
+        const filterWithoutDiffPath = filter.slice(0, firstDiffPathIndex);
+
+        for (let i = firstDiffPathIndex + 1; i < filter.length; i += 1) {
             const filterLine = filter[i];
-            const isDiffPath = filterLine.trim().startsWith('! Diff-Path:');
-            const isAfterScanRange = filterWithoutDiffPath.length >= MAX_LINES_TO_SCAN;
+            const isDiffPath = i < headerEnd && filterLine.trim().startsWith(DIFF_PATH_HEADER);
 
-            if (isAfterScanRange || !isDiffPath) {
+            if (!isDiffPath) {
                 filterWithoutDiffPath.push(filterLine);
             }
         }
