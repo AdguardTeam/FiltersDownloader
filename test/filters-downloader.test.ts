@@ -233,6 +233,83 @@ describe('FiltersDownloader', () => {
         });
     });
 
+    describe('compile() rejects directive errors instead of throwing', () => {
+        it('returns a promise for an invalid directive', async () => {
+            let result: Promise<string[]> | undefined;
+
+            expect(() => {
+                result = FiltersDownloader.compile(
+                    ['!#endif'],
+                    undefined,
+                    FilterCompilerConditionsConstants,
+                );
+            }).not.toThrow();
+
+            expect(result).toBeInstanceOf(Promise);
+            await expect(result).rejects
+                .toThrowError("Found unexpected condition end: '!#endif'");
+        });
+
+        it.each([
+            {
+                name: 'unexpected condition end',
+                rules: ['!#endif'],
+                message: "Found unexpected condition end: '!#endif'",
+            },
+            {
+                name: 'empty condition',
+                rules: ['!#if adguard||', 'x', '!#endif'],
+                message: "Invalid directives: Empty condition '!#if adguard||'",
+            },
+            {
+                name: 'incorrect brackets',
+                rules: ['!#if (adguard', 'x', '!#endif'],
+                message: "Invalid directives: Incorrect brackets '!#if (adguard'",
+            },
+            {
+                name: 'unexpected condition else branch',
+                rules: ['!#else', 'x'],
+                message: "Found unexpected condition else branch: '!#else'",
+            },
+        ])('rejects on $name through catch() and try/catch', async ({ rules, message }) => {
+            const catchError = await FiltersDownloader.compile(
+                rules,
+                undefined,
+                FilterCompilerConditionsConstants,
+            ).catch((e: Error) => e);
+
+            expect(catchError).toBeInstanceOf(Error);
+            expect((catchError as Error).message).toContain(message);
+
+            let tryCatchError: unknown;
+            try {
+                await FiltersDownloader.compile(
+                    rules,
+                    undefined,
+                    FilterCompilerConditionsConstants,
+                );
+            } catch (e: unknown) {
+                tryCatchError = e;
+            }
+
+            expect(tryCatchError).toBeInstanceOf(Error);
+            expect((tryCatchError as Error).message).toContain(message);
+        });
+
+        it('resolves a valid condition as before', async () => {
+            await expect(FiltersDownloader.compile(
+                ['!#if adguard', '||example.com^', '!#endif'],
+                undefined,
+                FilterCompilerConditionsConstants,
+            )).resolves.toEqual(['||example.com^']);
+        });
+
+        it('does not validate conditions without defined properties', async () => {
+            await expect(FiltersDownloader.compile(['!#endif']))
+                .resolves.toEqual(['!#endif']);
+        });
+    });
+
     describe('error message during `!#include` and condition directives resolving', () => {
         it('unexpected condition else branch', async () => {
             const rules = [

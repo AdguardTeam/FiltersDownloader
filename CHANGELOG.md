@@ -76,6 +76,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not fetched.
 - An `!#if` condition with an empty operand, for example `!#if adguard||` or
   `!#if unknown_platform&&`, now throws `Invalid directives: Empty condition`.
+- `compile()` returns a rejected promise for a directive error when the
+  defined properties are passed. Both `await compile(...)` in `try/catch` and
+  `compile(...).catch(...)` receive the error.
 - The error for an empty `!#if` condition or an incorrect bracket now names
   the directive line and includes the context lines and, when known, the
   filter URL.
