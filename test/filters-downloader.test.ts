@@ -1358,7 +1358,7 @@ last.com`,
                 mockFs({
                     'C:\\filters\\rules.txt': `example.com
 !#include include.txt`,
-                    'C:\\filters/include.txt': 'include.com',
+                    'C:\\filters\\include.txt': 'include.com',
                 });
 
                 const list = await FiltersDownloader.download('C:\\filters\\rules.txt');
@@ -1370,7 +1370,7 @@ last.com`,
                 mockFs({
                     'C:\\filters\\rules.txt': `example.com
 !#include sub\\include.txt`,
-                    'C:\\filters/sub\\include.txt': 'include.com',
+                    'C:\\filters\\sub\\include.txt': 'include.com',
                 });
 
                 const list = await FiltersDownloader.download('C:\\filters\\rules.txt');
@@ -1382,7 +1382,7 @@ last.com`,
                 mockFs({
                     'C:\\filters\\rules.txt': `example.com
 !#include include.txt`,
-                    'C:\\filters/include.txt': 'include.com',
+                    'C:\\filters\\include.txt': 'include.com',
                 });
 
                 const { filter } = await FiltersDownloader.downloadWithRaw(
@@ -1418,11 +1418,25 @@ last.com`,
                 expect(list).toEqual(['example.com', 'include.com']);
             });
 
+            it('resolves a nested relative include from a drive-less backslash path', async () => {
+                mockFs({
+                    'dir\\filters\\rules.txt': `example.com
+!#include sub\\include.txt`,
+                    'dir\\filters\\sub\\include.txt': `include.com
+!#include deep\\nested.txt`,
+                    'dir\\filters\\sub\\deep\\nested.txt': 'nested.com',
+                });
+
+                const list = await FiltersDownloader.download('dir\\filters\\rules.txt');
+
+                expect(list).toEqual(['example.com', 'include.com', 'nested.com']);
+            });
+
             it('resolves an absolute file: include inside a backslash path source directory', async () => {
                 mockFs({
                     'C:\\filters\\rules.txt': `example.com
 !#include file:///C:/filters/include.txt`,
-                    'C:\\filters/include.txt': 'include.com',
+                    'C:\\filters\\include.txt': 'include.com',
                 });
 
                 const list = await FiltersDownloader.download('C:\\filters\\rules.txt');

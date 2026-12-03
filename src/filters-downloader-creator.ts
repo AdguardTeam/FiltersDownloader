@@ -353,6 +353,21 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     };
 
     /**
+     * Returns the separator used to join an include path to a local origin.
+     *
+     * A Windows local path that uses only backslashes keeps them, so a nested
+     * include URL does not mix separators and its own origin stays correct. A
+     * URL origin and a POSIX path use a forward slash.
+     *
+     * @param filterOrigin Origin used to download the filter.
+     *
+     * @returns Path separator for the origin.
+     */
+    const getOriginPathSeparator = (filterOrigin: string): string => (
+        filterOrigin.includes('\\') && !filterOrigin.includes('/') ? '\\' : '/'
+    );
+
+    /**
      * Returns the origin to resolve includes against.
      *
      * The origin is derived from the source in the same way as
@@ -945,7 +960,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         }
 
         const urlToLoad = filterOrigin
-            ? `${filterOrigin}/${url}`
+            ? `${filterOrigin}${getOriginPathSeparator(filterOrigin)}${url}`
             : url;
 
         const downloadResult = await FileDownloadWrapper.getLocalFile(urlToLoad);
