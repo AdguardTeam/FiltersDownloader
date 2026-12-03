@@ -4,6 +4,7 @@ import {
     parseUrlCredentials,
     redactErrorCredentials,
     redactUrlCredentials,
+    serializeUrlWithExplicitPort,
     stripKnownUrlCredentials,
     stripUrlCredentials,
 } from '../../src/common/url';
@@ -1463,5 +1464,42 @@ describe('redactErrorCredentials', () => {
         expect(redactedError.cause).not.toBe(cause);
         expect((redactedError.cause as { config: { url: string } }).config.url)
             .toBe('https://example.org/filter.txt');
+    });
+});
+
+describe('serializeUrlWithExplicitPort', () => {
+    it.each([
+        {
+            name: 'restores an explicit default port',
+            sourceValue: '//example.org:80/filters/main.txt',
+            url: 'http://example.org/filters/',
+            expected: 'http://example.org:80/filters/',
+        },
+        {
+            name: 'restores an explicit default port after a userinfo component',
+            sourceValue: '//user:pass@example.org:80/filters/main.txt',
+            url: 'http://user:pass@example.org/filters/',
+            expected: 'http://user:pass@example.org:80/filters/',
+        },
+        {
+            name: 'restores an explicit default port after an IPv6 literal',
+            sourceValue: '//[::1]:80/filters/main.txt',
+            url: 'http://[::1]/filters/',
+            expected: 'http://[::1]:80/filters/',
+        },
+        {
+            name: 'keeps a port that the parser did not remove',
+            sourceValue: '//example.org:8080/filters/main.txt',
+            url: 'http://example.org:8080/filters/',
+            expected: 'http://example.org:8080/filters/',
+        },
+        {
+            name: 'keeps a URL without an explicit port unchanged',
+            sourceValue: '//example.org/filters/main.txt',
+            url: 'http://example.org/filters/',
+            expected: 'http://example.org/filters/',
+        },
+    ])('$name', ({ sourceValue, url, expected }) => {
+        expect(serializeUrlWithExplicitPort(new URL(url), sourceValue)).toBe(expected);
     });
 });

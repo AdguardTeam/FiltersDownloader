@@ -21,10 +21,16 @@ import { throwError, getContext } from './helpers/logger';
 import {
     ABSOLUTE_URL_REGEXP,
     parseUrlCredentials,
+    serializeUrlWithExplicitPort,
     stripKnownUrlCredentials,
     stripUrlCredentials,
 } from './common/url';
-import { resolveIncludePath, FILE_URL_TARGET_REGEXP } from './common/include-path';
+import {
+    resolveIncludePath,
+    FILE_URL_REGEXP,
+    FILE_URL_TARGET_REGEXP,
+    isWindowsPath,
+} from './common/include-path';
 
 /**
  * The utility tool resolves preprocessor directives in filter content.
@@ -253,6 +259,12 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     const REGEXP_EXTERNAL_ABSOLUTE_URL = /^((?!file:)[a-z]+:\/\/|\/\/)/i;
 
     /**
+     * Scheme used to parse a protocol-relative URL, which `new URL()` cannot
+     * parse without a base URL.
+     */
+    const URL_SCHEME_PLACEHOLDER = 'http:';
+
+    /**
      * Checks if the opening and closing brackets in a string are balanced.
      *
      * @param str The input string to check for bracket balance.
@@ -305,12 +317,79 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     /**
      * Get the `filterOrigin` from url for relative path resolve.
      *
-     * @param url Filter file URL.
+     * For a URL source the origin is the directory URL from the URL parser, so
+     * it keeps the authority and drops the query and the fragment. A URL
+     * without a path therefore keeps its host instead of losing the authority
+     * to the slash in `://`.
+     *
+     * A Windows path and a `file:` URL are split at the last path separator. A
+     * backslash in a POSIX name is data, not a separator, and a backslash in a
+     * URL query or fragment cannot change the origin because they are cut
+     * first.
+     *
+     * A source is a URL only when it has a scheme with two slashes or starts
+     * with `//`, the same rule the downloader uses. A value such as
+     * `http:example.org/filter.txt` is a local file name, so its origin is
+     * derived with the separator split.
+     *
+     * @param url Filter file URL or local path.
      * @returns Valid origin url without a trailing slash.
      */
     const getFilterUrlOrigin = (url: string): string => {
-        return url.substring(0, url.lastIndexOf('/'));
+        const isFileUrl = FILE_URL_REGEXP.test(url);
+        const isWindowsLocalPath = !isFileUrl && isWindowsPath(url);
+        const isUrlSource = !isFileUrl
+            && !isWindowsLocalPath
+            && REGEXP_EXTERNAL_ABSOLUTE_URL.test(url);
+
+        if (isUrlSource) {
+            const isProtocolRelative = url.startsWith('//');
+            const urlToParse = isProtocolRelative ? `${URL_SCHEME_PLACEHOLDER}${url}` : url;
+
+            try {
+                const parsedDirectoryUrl = new URL('.', urlToParse);
+                const directoryUrl = isProtocolRelative
+                    ? serializeUrlWithExplicitPort(parsedDirectoryUrl, url)
+                    : parsedDirectoryUrl.href;
+                const directory = directoryUrl.replace(/\/$/, '');
+
+                return isProtocolRelative
+                    ? directory.slice(URL_SCHEME_PLACEHOLDER.length)
+                    : directory;
+            } catch {
+                // An opaque URL has no directory. The separator split below
+                // keeps the previous behavior for it.
+            }
+        }
+
+        // A `file:` URL and a URL the parser rejected can carry a query or a
+        // fragment. A local path keeps `?` and `#` as file name characters.
+        const separatorSource = isUrlSource || isFileUrl
+            ? url.replace(/[?#].*$/, '')
+            : url;
+        const lastSlash = separatorSource.lastIndexOf('/');
+        const lastBackslash = isWindowsPath(separatorSource)
+            || FILE_URL_TARGET_REGEXP.test(separatorSource)
+            ? separatorSource.lastIndexOf('\\')
+            : -1;
+
+        return url.substring(0, Math.max(lastSlash, lastBackslash));
     };
+
+    /**
+     * Returns the separator used to join an include path to a local origin.
+     *
+     * A Windows local path that uses only backslashes keeps them, so a nested
+     * include URL does not mix separators and its own origin stays correct. A
+     * URL origin and a POSIX path use a forward slash.
+     *
+     * @param filterOrigin Origin used to download the filter.
+     *
+     * @returns Path separator for the origin.
+     */
+    const getOriginPathSeparator = (filterOrigin: string): string => (
+        filterOrigin.includes('\\') && !filterOrigin.includes('/') ? '\\' : '/'
+    );
 
     /**
      * Returns the origin to resolve includes against.
@@ -963,7 +1042,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         }
 
         const urlToLoad = filterOrigin
-            ? `${filterOrigin}/${url}`
+            ? `${filterOrigin}${getOriginPathSeparator(filterOrigin)}${url}`
             : url;
 
         const downloadResult = await FileDownloadWrapper.getLocalFile(urlToLoad);

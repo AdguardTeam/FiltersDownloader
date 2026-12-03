@@ -161,11 +161,11 @@ that escapes it with `..`, a percent-encoded dot segment, or an encoded path
 separator. The library does not fetch the file and the rest of the filter still
 compiles.
 
-An absolute `file:` URL in a filter that is loaded from a `file:` URL follows
-the same rule. The library decodes and normalizes the path, resolves it inside
-the containing directory, and ignores a target outside that directory without a
-request. In a filter that is loaded from another source, the library ignores an
-absolute `file:` target and does not request it.
+An absolute `file:` URL in a filter that is loaded from a `file:` URL or a
+Windows path follows the same rule. The library decodes and normalizes the
+path, resolves it inside the containing directory, and ignores a target outside
+that directory without a request. In a filter that is loaded from another
+source, the library ignores an absolute `file:` target and does not request it.
 
 An absolute URL from the same origin is allowed from any directory. An absolute
 URL from a different origin is rejected, except for a `file:` target, which the
@@ -334,9 +334,13 @@ const expanded = await FiltersDownloader.resolveIncludes(
 
 ### `getFilterUrlOrigin(url)`
 
-Returns the base directory URL of `url` (everything before the last `/`, so the
-result has no trailing slash). Used internally to resolve relative `!#include`
-paths.
+Returns the base directory URL of `url`, dropping only the final path
+separator. For a URL source the directory is parsed by the URL parser, so a URL
+without a path keeps its host and a query or fragment is dropped. For a local
+path the result is everything before the last `/`, or before the last `\` for a
+Windows path; a `\` in a POSIX name is data. A value with a scheme but no `//`,
+for example `http:example.org/filter.txt`, is a local path, as it is for the
+downloader. Used internally to resolve relative `!#include` paths.
 
 ```ts
 FiltersDownloader.getFilterUrlOrigin('https://example.org/path/filter.txt');
@@ -479,10 +483,14 @@ the directive. The result depends on the origin:
 For a URL origin the helper also accepts an absolute URL target and keeps it
 only when it stays on the same origin inside the directory. For a `file:`
 origin the helper accepts an absolute `file:` URL target and returns a relative
-path. A `file:` target with any other origin returns `null`. An absolute
-`file:` target and a relative target under a `file:` origin are returned as a
-relative URL path, so their segments are percent-encoded; a relative target
-against a plain local origin is normalized but is not percent-encoded.
+path. A Windows local path origin gets the same containment check and returns a
+local relative path; a `file:` URL target on the server of a UNC origin
+resolves inside the share of the origin, and a target on another server returns
+`null`. A `file:` target with any other origin returns `null`. An
+absolute `file:` target and a relative target under a `file:` origin are
+returned as a relative URL path, so their segments are percent-encoded; a
+relative target against a plain local origin is normalized but is not
+percent-encoded.
 
 ```ts
 import { resolveIncludePath } from '@adguard/filters-downloader';

@@ -161,6 +161,12 @@ const remoteCases: IncludePathCase[] = [
         expected: '//example.org/lists/main/inclusion.txt',
     },
     {
+        name: 'keeps an explicit port of a protocol-relative origin',
+        includePath: 'inclusion.txt',
+        filterOrigin: '//example.org:80/lists/main',
+        expected: '//example.org:80/lists/main/inclusion.txt',
+    },
+    {
         name: 'ignores an escaping include with a protocol-relative origin',
         includePath: '../secret.txt',
         filterOrigin: '//example.org/lists/main',
@@ -246,6 +252,60 @@ const localCases: IncludePathCase[] = [
         includePath: '..\\secret.txt',
         filterOrigin: 'C:\\lists\\main',
         expected: null,
+    },
+    {
+        name: 'resolves an absolute file URL include under a Windows local path origin',
+        includePath: 'file:///C:/lists/main/inclusion.txt',
+        filterOrigin: 'C:\\lists\\main',
+        expected: 'inclusion.txt',
+    },
+    {
+        name: 'resolves an absolute file URL include in a subdirectory under a Windows local path origin',
+        includePath: 'file:///C:/lists/main/sub/inclusion.txt',
+        filterOrigin: 'C:\\lists\\main',
+        expected: 'sub\\inclusion.txt',
+    },
+    {
+        name: 'ignores an absolute file URL include outside a Windows local path origin',
+        includePath: 'file:///C:/lists/secret.txt',
+        filterOrigin: 'C:\\lists\\main',
+        expected: null,
+    },
+    {
+        name: 'resolves an absolute file URL include inside a UNC origin share',
+        includePath: 'file://server/share/lists/main/inclusion.txt',
+        filterOrigin: '\\\\server\\share\\lists\\main',
+        expected: 'inclusion.txt',
+    },
+    {
+        name: 'resolves an absolute file URL include in a UNC origin subdirectory',
+        includePath: 'file://server/share/lists/main/sub/inclusion.txt',
+        filterOrigin: '\\\\server\\share\\lists\\main',
+        expected: 'sub\\inclusion.txt',
+    },
+    {
+        name: 'ignores an absolute file URL include outside a UNC origin share',
+        includePath: 'file://server/share/lists/secret.txt',
+        filterOrigin: '\\\\server\\share\\lists\\main',
+        expected: null,
+    },
+    {
+        name: 'ignores an absolute file URL include on another server of a UNC origin',
+        includePath: 'file://other/share/lists/main/inclusion.txt',
+        filterOrigin: '\\\\server\\share\\lists\\main',
+        expected: null,
+    },
+    {
+        name: 'resolves a relative include in a Windows drive root',
+        includePath: 'inclusion.txt',
+        filterOrigin: 'C:',
+        expected: 'inclusion.txt',
+    },
+    {
+        name: 'resolves an absolute file URL include in a Windows drive root',
+        includePath: 'file:///C:/inclusion.txt',
+        filterOrigin: 'C:',
+        expected: 'inclusion.txt',
     },
     {
         name: 'resolves an include in the current directory',
