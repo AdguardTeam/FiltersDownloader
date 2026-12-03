@@ -151,6 +151,181 @@ describe('FiltersDownloader', () => {
         });
     });
 
+    describe('resolveConditions with nested conditions', () => {
+        it.each([
+            { outer: 'adguard', inner: 'adguard_ext_chromium', expected: ['inner_rule', 'outer_true_rule'] },
+            { outer: 'adguard', inner: 'adguard_ext_firefox', expected: ['outer_true_rule'] },
+            { outer: 'adguard_ext_firefox', inner: 'adguard_ext_chromium', expected: ['outer_false_rule'] },
+            { outer: 'adguard_ext_firefox', inner: 'adguard_ext_firefox', expected: ['outer_false_rule'] },
+        ])('resolves an outer `!#else` with `$outer` and `$inner`', ({ outer, inner, expected }) => {
+            const rules = [
+                `!#if ${outer}`,
+                `!#if ${inner}`,
+                'inner_rule',
+                '!#endif',
+                'outer_true_rule',
+                '!#else',
+                'outer_false_rule',
+                '!#endif',
+            ];
+
+            expect(FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toEqual(expected);
+        });
+
+        it.each([
+            { inner: 'adguard_ext_chromium', expected: ['nested_true_rule', 'outer_true_rule'] },
+            { inner: 'adguard_ext_firefox', expected: ['nested_false_rule', 'outer_true_rule'] },
+        ])('does not use a nested `!#else` as the outer else for `$inner`', ({ inner, expected }) => {
+            const rules = [
+                '!#if adguard',
+                `!#if ${inner}`,
+                'nested_true_rule',
+                '!#else',
+                'nested_false_rule',
+                '!#endif',
+                'outer_true_rule',
+                '!#else',
+                'outer_false_rule',
+                '!#endif',
+            ];
+
+            expect(FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toEqual(expected);
+        });
+
+        it.each([
+            { outer: 'adguard', expected: ['first_rule'] },
+            { outer: 'adguard_ext_firefox', expected: ['outer_false_rule'] },
+        ])('resolves sibling `!#if` blocks with the outer condition `$outer`', ({ outer, expected }) => {
+            const rules = [
+                `!#if ${outer}`,
+                '!#if adguard_ext_chromium',
+                'first_rule',
+                '!#endif',
+                '!#if adguard_ext_firefox',
+                'second_rule',
+                '!#endif',
+                '!#else',
+                'outer_false_rule',
+                '!#endif',
+            ];
+
+            expect(FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toEqual(expected);
+        });
+
+        it.each([
+            { name: 'adguard', defined: { adguard: true }, expected: ['Z'] },
+            { name: 'adguard_ext_firefox', defined: { adguard_ext_firefox: true }, expected: [] },
+        ])('resolves the reported nested `!#if` case without an error for `$name`', ({ defined, expected }) => {
+            const rules = [
+                '!#if adguard_ext_firefox',
+                '!#if adguard',
+                'Y',
+                '!#endif',
+                '!#else',
+                'Z',
+                '!#endif',
+            ];
+
+            expect(FiltersDownloader.resolveConditions(rules, defined)).toEqual(expected);
+        });
+
+        it.each([
+            { condition: 'adguard', expected: ['true_rule'] },
+            { condition: 'adguard_ext_firefox', expected: ['false_rule'] },
+        ])('keeps the existing `!#else` handling for `!#if $condition`', ({ condition, expected }) => {
+            const rules = [
+                `!#if ${condition}`,
+                'true_rule',
+                '!#else',
+                'false_rule',
+                '!#endif',
+            ];
+
+            expect(FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toEqual(expected);
+        });
+
+        it.each([
+            { inner: 'adguard_ext_chromium', expected: ['nested_true_rule', 'after_nested_rule'] },
+            { inner: 'adguard_ext_firefox', expected: ['nested_false_rule', 'after_nested_rule'] },
+        ])('keeps the existing `!#endif` handling for a nested `!#if` with `$inner`', ({ inner, expected }) => {
+            const rules = [
+                '!#if adguard',
+                `!#if ${inner}`,
+                'nested_true_rule',
+                '!#else',
+                'nested_false_rule',
+                '!#endif',
+                'after_nested_rule',
+                '!#endif',
+            ];
+
+            expect(FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toEqual(expected);
+        });
+
+        it.each([
+            { inner: 'adguard_ext_chromium', expected: ['inner_true_rule'] },
+            { inner: 'adguard_ext_firefox', expected: ['inner_false_rule'] },
+        ])('resolves a nested `!#if` in an `!#else` branch for `$inner`', ({ inner, expected }) => {
+            const rules = [
+                '!#if adguard_ext_firefox',
+                'outer_true_rule',
+                '!#else',
+                `!#if ${inner}`,
+                'inner_true_rule',
+                '!#else',
+                'inner_false_rule',
+                '!#endif',
+                '!#endif',
+            ];
+
+            expect(FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toEqual(expected);
+        });
+
+        it.each([
+            { deepest: 'adguard_ext_chromium', expected: ['depth_3_true_rule', 'depth_2_rule', 'outer_true_rule'] },
+            { deepest: 'adguard_ext_edge', expected: ['depth_3_false_rule', 'depth_2_rule', 'outer_true_rule'] },
+        ])('resolves depth 3 nesting with `$deepest`', ({ deepest, expected }) => {
+            const rules = [
+                '!#if adguard',
+                '!#if adguard_ext_chromium',
+                `!#if ${deepest}`,
+                'depth_3_true_rule',
+                '!#else',
+                'depth_3_false_rule',
+                '!#endif',
+                'depth_2_rule',
+                '!#endif',
+                'outer_true_rule',
+                '!#else',
+                'outer_false_rule',
+                '!#endif',
+            ];
+
+            expect(FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toEqual(expected);
+        });
+    });
+
     describe('resolveConditions with empty operands', () => {
         it.each([
             // Trailing operators.
@@ -341,6 +516,117 @@ describe('FiltersDownloader', () => {
                 '\talways_included_rule',
                 '\tif_adguard_included_rule',
                 '\t!#endif',
+            ];
+            expect(() => FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toThrowError(new Error(mergeErrorDetails(errorDetails)));
+        });
+
+        it.each([
+            { name: 'the outer condition is true', defined: FilterCompilerConditionsConstants },
+            { name: 'the outer condition is false', defined: { adguard_ext_firefox: true } },
+        ])('reports a duplicate nested `!#else` when $name', ({ defined }) => {
+            const rules = [
+                '!#if adguard',
+                '!#if adguard_ext_chromium',
+                'v16',
+                'v6',
+                '!#else',
+                '!#else',
+                'v8',
+                '!#endif',
+                '!#else',
+                'v97',
+                '!#endif',
+            ];
+            const errorDetails = [
+                "Found duplicate condition else branch: '!#else'",
+                'Context:',
+                '\tv16',
+                '\tv6',
+                '\t!#else',
+                '\t!#else',
+            ];
+            expect(() => FiltersDownloader.resolveConditions(
+                rules,
+                defined,
+            )).toThrowError(new Error(mergeErrorDetails(errorDetails)));
+        });
+
+        it.each([
+            { inner: 'adguard' },
+            { inner: 'adguard_ext_firefox' },
+        ])('reports a duplicate nested `!#else` in a taken `!#else` branch for `$inner`', ({ inner }) => {
+            const rules = [
+                '!#if adguard_ext_firefox',
+                'outer_true_rule',
+                '!#else',
+                `!#if ${inner}`,
+                'inner_true_rule',
+                '!#else',
+                '!#else',
+                'inner_false_rule',
+                '!#endif',
+                '!#endif',
+            ];
+            const errorDetails = [
+                "Found duplicate condition else branch: '!#else'",
+                'Context:',
+                `\t!#if ${inner}`,
+                '\tinner_true_rule',
+                '\t!#else',
+                '\t!#else',
+            ];
+            expect(() => FiltersDownloader.resolveConditions(
+                rules,
+                FilterCompilerConditionsConstants,
+            )).toThrowError(new Error(mergeErrorDetails(errorDetails)));
+        });
+
+        it.each([
+            { name: 'the condition is true', defined: FilterCompilerConditionsConstants },
+            { name: 'the condition is false', defined: { adguard_ext_firefox: true } },
+        ])('reports a duplicate `!#else` in the block itself when $name', ({ defined }) => {
+            const rules = [
+                '!#if adguard',
+                'true_rule',
+                '!#else',
+                'false_rule',
+                '!#else',
+                'lost_rule',
+                '!#endif',
+            ];
+            const errorDetails = [
+                "Found duplicate condition else branch: '!#else'",
+                'Context:',
+                '\ttrue_rule',
+                '\t!#else',
+                '\tfalse_rule',
+                '\t!#else',
+            ];
+            expect(() => FiltersDownloader.resolveConditions(
+                rules,
+                defined,
+            )).toThrowError(new Error(mergeErrorDetails(errorDetails)));
+        });
+
+        it('names the invalid `!#else` directive line and its context', () => {
+            const rules = [
+                'before_rule',
+                '!#if adguard',
+                'true_rule',
+                '!#else extra',
+                'false_rule',
+                '!#endif',
+            ];
+            const errorDetails = [
+                "Found invalid directive !#else '!#else extra'",
+                'Context:',
+                '\tbefore_rule',
+                '\t!#if adguard',
+                '\ttrue_rule',
+                '\t!#else extra',
             ];
             expect(() => FiltersDownloader.resolveConditions(
                 rules,
