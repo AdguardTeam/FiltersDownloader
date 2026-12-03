@@ -334,10 +334,12 @@ const expanded = await FiltersDownloader.resolveIncludes(
 
 ### `getFilterUrlOrigin(url)`
 
-Returns the base directory URL of `url`: everything before the last `/`, or
-before the last `\` for a Windows path, so the result has no trailing slash. A
-query or fragment is not part of the directory, and a `\` in a POSIX name is
-data. Used internally to resolve relative `!#include` paths.
+Returns the base directory URL of `url`, so the result has no trailing slash. For
+a URL source the directory is the URL parsed by the URL parser, so a URL without
+a path keeps its host and a query or fragment is dropped. For a local path the
+result is everything before the last `/`, or before the last `\` for a Windows
+path; a `\` in a POSIX name is data. Used internally to resolve relative
+`!#include` paths.
 
 ```ts
 FiltersDownloader.getFilterUrlOrigin('https://example.org/path/filter.txt');
