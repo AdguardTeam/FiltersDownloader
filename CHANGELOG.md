@@ -45,7 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the result is always a valid URL without a query or fragment. For example,
   `https://example.org?list=a/b` gives `https://example.org`.
 - An absolute `file:` include inside a Windows filter directory now resolves
-  for a `file:` URL source and for a plain path source.
+  for a `file:` URL source and for a plain path source, including a UNC share.
 - The Node.js build now loads a filter from a root `file:` URL, for example
   `download('file:///tmp/filters/main.txt')`. An absolute `file:` include inside
   the filter directory resolves in the Node.js build too when the filter is
