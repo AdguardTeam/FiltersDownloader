@@ -4,6 +4,59 @@
 export const ABSOLUTE_URL_REGEXP = /^([a-z]+:\/\/|\/\/)/i;
 
 /**
+ * Matches an explicit port at the end of an authority.
+ */
+const EXPLICIT_PORT_REGEXP = /:(\d+)$/;
+
+/**
+ * Extracts the explicitly written port from a protocol-relative URL.
+ *
+ * The port follows the last colon in the authority, so a colon in an IPv6
+ * literal is not a port.
+ *
+ * @param url Protocol-relative URL.
+ *
+ * @returns Port digits, or undefined if the value has no explicit port.
+ */
+const getProtocolRelativePort = (url: string): string | undefined => {
+    const authority = /^\/\/[^/?#]*/.exec(url)?.[0];
+
+    if (authority === undefined) {
+        return undefined;
+    }
+
+    return EXPLICIT_PORT_REGEXP.exec(authority)?.[1];
+};
+
+/**
+ * Serializes a parsed protocol-relative URL and restores an explicit port that
+ * the URL parser dropped.
+ *
+ * A protocol-relative URL is parsed with a placeholder scheme, and the parser
+ * removes a port that is the default for that scheme. For example, `http:`
+ * drops an explicit `:80`, but the port of a protocol-relative URL belongs to
+ * that URL rather than to the placeholder scheme. The port is inserted after
+ * the authority, so a userinfo component and an IPv6 literal stay intact.
+ *
+ * @param url Parsed URL.
+ * @param sourceValue Protocol-relative URL that `url` was parsed from.
+ *
+ * @returns Serialized URL with the explicit port kept.
+ */
+export const serializeUrlWithExplicitPort = (url: URL, sourceValue: string): string => {
+    const explicitPort = getProtocolRelativePort(sourceValue);
+
+    if (explicitPort === undefined || url.port !== '') {
+        return url.href;
+    }
+
+    const authorityEnd = url.href.indexOf('/', url.origin.length);
+    const insertionIndex = authorityEnd === -1 ? url.href.length : authorityEnd;
+
+    return `${url.href.slice(0, insertionIndex)}:${explicitPort}${url.href.slice(insertionIndex)}`;
+};
+
+/**
  * Credentials extracted from the userinfo component of a URL.
  */
 export interface UrlCredentials {

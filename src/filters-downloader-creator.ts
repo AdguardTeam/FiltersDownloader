@@ -21,6 +21,7 @@ import { throwError, getContext } from './helpers/logger';
 import {
     ABSOLUTE_URL_REGEXP,
     parseUrlCredentials,
+    serializeUrlWithExplicitPort,
     stripKnownUrlCredentials,
     stripUrlCredentials,
 } from './common/url';
@@ -346,11 +347,15 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             const urlToParse = isProtocolRelative ? `${URL_SCHEME_PLACEHOLDER}${url}` : url;
 
             try {
-                const directoryUrl = new URL('.', urlToParse).href.replace(/\/$/, '');
+                const parsedDirectoryUrl = new URL('.', urlToParse);
+                const directoryUrl = isProtocolRelative
+                    ? serializeUrlWithExplicitPort(parsedDirectoryUrl, url)
+                    : parsedDirectoryUrl.href;
+                const directory = directoryUrl.replace(/\/$/, '');
 
                 return isProtocolRelative
-                    ? directoryUrl.slice(URL_SCHEME_PLACEHOLDER.length)
-                    : directoryUrl;
+                    ? directory.slice(URL_SCHEME_PLACEHOLDER.length)
+                    : directory;
             } catch {
                 // An opaque URL has no directory. The separator split below
                 // keeps the previous behavior for it.

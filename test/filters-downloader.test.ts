@@ -1485,6 +1485,21 @@ describe('FiltersDownloader', () => {
                 expected: '//example.org',
             },
             {
+                name: 'a protocol-relative URL with an explicit default port',
+                url: '//example.org:80/filters/main.txt',
+                expected: '//example.org:80/filters',
+            },
+            {
+                name: 'a protocol-relative URL with an explicit default port and no path',
+                url: '//example.org:80',
+                expected: '//example.org:80',
+            },
+            {
+                name: 'a URL-like local path with a scheme and no slashes',
+                url: 'http:example.org/main.txt',
+                expected: 'http:example.org',
+            },
+            {
                 name: 'a file in the URL root',
                 url: 'https://example.org/main.txt',
                 expected: 'https://example.org',

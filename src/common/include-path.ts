@@ -1,4 +1,7 @@
-import { ABSOLUTE_URL_REGEXP } from './url';
+import {
+    ABSOLUTE_URL_REGEXP,
+    serializeUrlWithExplicitPort,
+} from './url';
 
 /**
  * Scheme used to parse protocol-relative URLs, which `new URL()` cannot parse
@@ -151,7 +154,8 @@ const resolveUrlIncludePath = (includePath: string, filterOrigin: string): strin
     }
 
     return isProtocolRelative
-        ? targetUrl.href.slice(SCHEME_PLACEHOLDER.length)
+        ? serializeUrlWithExplicitPort(targetUrl, normalizedOrigin)
+            .slice(SCHEME_PLACEHOLDER.length)
         : targetUrl.href;
 };
 

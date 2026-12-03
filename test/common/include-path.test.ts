@@ -161,6 +161,12 @@ const remoteCases: IncludePathCase[] = [
         expected: '//example.org/lists/main/inclusion.txt',
     },
     {
+        name: 'keeps an explicit port of a protocol-relative origin',
+        includePath: 'inclusion.txt',
+        filterOrigin: '//example.org:80/lists/main',
+        expected: '//example.org:80/lists/main/inclusion.txt',
+    },
+    {
         name: 'ignores an escaping include with a protocol-relative origin',
         includePath: '../secret.txt',
         filterOrigin: '//example.org/lists/main',
