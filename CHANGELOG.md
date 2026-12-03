@@ -82,6 +82,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The error for an empty `!#if` condition or an incorrect bracket now names
   the directive line and includes the context lines and, when known, the
   filter URL.
+- A conditional block that contains a nested `!#if` now resolves the outer
+  `!#else` to the correct branch, so the branch's rules are no longer dropped
+  and the resolution no longer fails.
+- A second `!#else` in the same conditional block, including a nested block,
+  now throws `Found duplicate condition else branch:` with the directive line
+  and the context lines.
+- The `Found invalid directive !#else` error now names the `!#else` line and
+  includes the context lines.
 - An include no longer keeps `! Diff-Path:` header lines from its leading
   comment block, including consecutive lines and lines after a long header
   block.
