@@ -516,12 +516,33 @@ const resolveFileUrlIncludePath = (includePath: string, filterOrigin: string): s
 };
 
 /**
+ * Matches the server name of a UNC path, for example `server` in
+ * `\\server\share\filters`.
+ */
+const UNC_PATH_SERVER_REGEXP = /^\\\\+([^\\/]+)(?:[\\/]|$)/;
+
+/**
+ * Returns the server name of a UNC path.
+ *
+ * @param path Local path.
+ *
+ * @returns Lowercased server name, or undefined if the path is not a UNC path.
+ */
+const getUncServerName = (path: string): string | undefined => {
+    const match = UNC_PATH_SERVER_REGEXP.exec(path);
+
+    return match?.[1].toLowerCase();
+};
+
+/**
  * Resolves an absolute `file:` include URL against a Windows local path origin.
  *
  * A plain Windows source path is not a URL, so it cannot go through
  * {@link resolveFileUrlIncludePath}. The file URL path is decoded and compared
- * with the source directory as a local path instead. The result is a local
- * relative path with the separators of the origin, not a URL path.
+ * with the source directory as a local path instead. A `file:` URL on the
+ * server of a UNC origin continues the share of the origin, so an absolute
+ * include inside the share resolves. The result is a local relative path with
+ * the separators of the origin, not a URL path.
  *
  * @param includePath Absolute `file:` URL from the include directive.
  * @param filterOrigin Windows local directory of the file that contains the directive.
@@ -541,8 +562,14 @@ const resolveFileUrlIncludePathForLocalOrigin = (
         return null;
     }
 
-    // A host other than the local host points outside the local path.
-    if (targetUrl.hostname !== '') {
+    // A `file:` URL with no host points to the local file system. A host is
+    // the server of a UNC origin, and the share path continues the origin.
+    const uncServerName = getUncServerName(filterOrigin);
+
+    if (targetUrl.hostname !== '' && (
+        uncServerName === undefined
+        || targetUrl.hostname.toLowerCase() !== uncServerName
+    )) {
         return null;
     }
 
@@ -553,7 +580,10 @@ const resolveFileUrlIncludePathForLocalOrigin = (
     }
 
     // A `file:` URL pathname starts with a slash before a drive letter.
-    const localTargetPath = decodedTargetPath.replace(/^\/([a-zA-Z]:\/)/, '$1');
+    // A file URL on the server of a UNC origin starts with the share path.
+    const localTargetPath = targetUrl.hostname === ''
+        ? decodedTargetPath.replace(/^\/([a-zA-Z]:\/)/, '$1')
+        : `\\\\${targetUrl.hostname}${decodedTargetPath}`;
     const directory = normalizeLocalPath(filterOrigin);
     const target = normalizeLocalPath(localTargetPath);
 

@@ -1748,6 +1748,31 @@ last.com`,
                 expect(list).toEqual(['example.com', 'last.com']);
             });
 
+            it('resolves an absolute file: include inside a UNC share', async () => {
+                mockFs({
+                    '\\\\server\\share\\filters\\rules.txt': `example.com
+!#include file://server/share/filters/include.txt`,
+                    '\\\\server\\share\\filters\\include.txt': 'include.com',
+                });
+
+                const list = await FiltersDownloader.download('\\\\server\\share\\filters\\rules.txt');
+
+                expect(list).toEqual(['example.com', 'include.com']);
+            });
+
+            it('ignores an absolute file: include outside a UNC share', async () => {
+                mockFs({
+                    '\\\\server\\share\\filters\\rules.txt': `example.com
+!#include file://server/share/secret.txt
+last.com`,
+                    '\\\\server\\share\\secret.txt': 'secret.com',
+                });
+
+                const list = await FiltersDownloader.download('\\\\server\\share\\filters\\rules.txt');
+
+                expect(list).toEqual(['example.com', 'last.com']);
+            });
+
             it('resolves an absolute file: include inside a backslash file: source directory', async () => {
                 await withTempDirectory(async (directory) => {
                     const filterPath = path.join(directory, 'main.txt');

@@ -266,6 +266,30 @@ const localCases: IncludePathCase[] = [
         expected: null,
     },
     {
+        name: 'resolves an absolute file URL include inside a UNC origin share',
+        includePath: 'file://server/share/lists/main/inclusion.txt',
+        filterOrigin: '\\\\server\\share\\lists\\main',
+        expected: 'inclusion.txt',
+    },
+    {
+        name: 'resolves an absolute file URL include in a UNC origin subdirectory',
+        includePath: 'file://server/share/lists/main/sub/inclusion.txt',
+        filterOrigin: '\\\\server\\share\\lists\\main',
+        expected: 'sub\\inclusion.txt',
+    },
+    {
+        name: 'ignores an absolute file URL include outside a UNC origin share',
+        includePath: 'file://server/share/lists/secret.txt',
+        filterOrigin: '\\\\server\\share\\lists\\main',
+        expected: null,
+    },
+    {
+        name: 'ignores an absolute file URL include on another server of a UNC origin',
+        includePath: 'file://other/share/lists/main/inclusion.txt',
+        filterOrigin: '\\\\server\\share\\lists\\main',
+        expected: null,
+    },
+    {
         name: 'resolves a relative include in a Windows drive root',
         includePath: 'inclusion.txt',
         filterOrigin: 'C:',
