@@ -1705,11 +1705,16 @@ last.com`,
             });
 
             it('resolves a nested relative include from a drive-less backslash path', async () => {
+                const include = `include.com
+!#include deep\\nested.txt`;
+
                 mockFs({
                     'dir\\filters\\rules.txt': `example.com
 !#include sub\\include.txt`,
-                    'dir\\filters\\sub\\include.txt': `include.com
-!#include deep\\nested.txt`,
+                    // Both spellings let the test reach the nested include when
+                    // the origin join regresses to a forward slash.
+                    'dir\\filters\\sub\\include.txt': include,
+                    'dir\\filters/sub\\include.txt': include,
                     'dir\\filters\\sub\\deep\\nested.txt': 'nested.com',
                 });
 
