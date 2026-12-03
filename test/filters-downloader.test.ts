@@ -1584,6 +1584,21 @@ describe('FiltersDownloader', () => {
             });
         });
 
+        it.skipIf(process.platform === 'win32')(
+            'resolves an include next to a URL-like local path with no slashes',
+            async () => {
+                mockFs({
+                    'http:example.org/main.txt': `example.com
+!#include include.txt`,
+                    'http:example.org/include.txt': 'include.com',
+                });
+
+                const list = await FiltersDownloader.download('http:example.org/main.txt');
+
+                expect(list).toEqual(['example.com', 'include.com']);
+            },
+        );
+
         it('downloads and resolves includes from a subdirectory of a local source', async () => {
             // mock file system
             mockFs({

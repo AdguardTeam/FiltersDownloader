@@ -258,11 +258,6 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     const REGEXP_EXTERNAL_ABSOLUTE_URL = /^((?!file:)[a-z]+:\/\/|\/\/)/i;
 
     /**
-     * Matches a URL with a scheme or a protocol-relative prefix.
-     */
-    const URL_PREFIX_REGEXP = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
-
-    /**
      * Scheme used to parse a protocol-relative URL, which `new URL()` cannot
      * parse without a base URL.
      */
@@ -331,13 +326,20 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      * URL query or fragment cannot change the origin because they are cut
      * first.
      *
+     * A source is a URL only when it has a scheme with two slashes or starts
+     * with `//`, the same rule the downloader uses. A value such as
+     * `http:example.org/filter.txt` is a local file name, so its origin is
+     * derived with the separator split.
+     *
      * @param url Filter file URL or local path.
      * @returns Valid origin url without a trailing slash.
      */
     const getFilterUrlOrigin = (url: string): string => {
         const isFileUrl = FILE_URL_REGEXP.test(url);
         const isWindowsLocalPath = !isFileUrl && isWindowsPath(url);
-        const isUrlSource = !isFileUrl && !isWindowsLocalPath && URL_PREFIX_REGEXP.test(url);
+        const isUrlSource = !isFileUrl
+            && !isWindowsLocalPath
+            && REGEXP_EXTERNAL_ABSOLUTE_URL.test(url);
 
         if (isUrlSource) {
             const isProtocolRelative = url.startsWith('//');
