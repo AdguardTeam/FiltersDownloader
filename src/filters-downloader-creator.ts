@@ -211,6 +211,23 @@ export interface DownloadResult {
 }
 
 /**
+ * Result of a search for the end of a condition block.
+ */
+interface ConditionBlockEndSearchResult {
+    /**
+     * Index of the directive that ends the block for the searched end
+     * directive, or `-1` when the block has no end.
+     */
+    endIndex: number;
+
+    /**
+     * Index of a second `!#else` inside the same conditional block, or `-1`
+     * when there is no such directive. Such an input is invalid.
+     */
+    duplicateElseIndex: number;
+}
+
+/**
  * An interface representing a Filters Downloader, which provides methods to compile, download,
  * resolve conditions, resolve includes, and get the filter URL origin.
  *
@@ -400,37 +417,82 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     /**
      * Finds end of condition block started with startIndex.
      *
+     * When `endDirective` is `!#else`, the search also reports a second
+     * `!#else` in the same conditional block, at any nesting level.
+     *
      * @param rules Array of all rules.
      * @param endDirective End directive for the condition block — `!#else` or `!#endif`.
      * @param startIndex Index of the start for presumed condition block.
      * @param endIndex Index of the end for presumed condition block,
      * needed for `!#else` directive if index of `!#endif` was found before to limit the search.
      *
-     * @returns Index of the end of the condition block for the `endDirective`.
+     * @returns The index of the end directive and, when `endDirective` is
+     * `!#else`, the index of a second `!#else` inside the same conditional
+     * block. Each index is `-1` when the matching directive was not found.
      */
     const findConditionBlockEnd = (
         rules: string[],
         endDirective: string,
         startIndex: number,
         endIndex: number,
-    ): number => {
-        const stack: string[] = [];
+    ): ConditionBlockEndSearchResult => {
+        const isElseSearch = endDirective === CONDITION_ELSE_DIRECTIVE_START;
+        // Tracks the open nested blocks. A value is `true` after the block
+        // has seen its `!#else`.
+        const stack: boolean[] = [];
+        let elseIndex = -1;
+        let duplicateElseIndex = -1;
 
         for (let i = startIndex; i < endIndex; i += 1) {
             const rule = rules[i];
 
             if (rule.startsWith(CONDITION_IF_DIRECTIVE_START)) {
-                stack.push(CONDITION_IF_DIRECTIVE_START);
-            } else if (rule.startsWith(endDirective)) {
+                stack.push(false);
+                continue;
+            }
+
+            if (isElseSearch && rule.startsWith(CONDITION_DIRECTIVE_END)) {
+                if (stack.length > 0) {
+                    stack.pop();
+                }
+                continue;
+            }
+
+            if (!rule.startsWith(endDirective)) {
+                continue;
+            }
+
+            if (!isElseSearch) {
                 if (stack.length > 0) {
                     stack.pop();
                 } else {
-                    return i;
+                    return { endIndex: i, duplicateElseIndex: -1 };
                 }
+                continue;
+            }
+
+            if (stack.length > 0) {
+                const nestedBlockIndex = stack.length - 1;
+                if (stack[nestedBlockIndex]) {
+                    // A second `!#else` in the same nested block is invalid.
+                    if (duplicateElseIndex === -1) {
+                        duplicateElseIndex = i;
+                    }
+                } else {
+                    stack[nestedBlockIndex] = true;
+                }
+                continue;
+            }
+
+            if (elseIndex === -1) {
+                elseIndex = i;
+            } else if (duplicateElseIndex === -1) {
+                // A second `!#else` in the block itself is invalid too.
+                duplicateElseIndex = i;
             }
         }
 
-        return -1;
+        return { endIndex: elseIndex, duplicateElseIndex };
     };
 
     /**
@@ -575,12 +637,14 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             const rule = rules[i];
 
             if (rule.indexOf(CONDITION_IF_DIRECTIVE_START) === 0) {
-                const endLineIndex = findConditionBlockEnd(
+                const endifSearch = findConditionBlockEnd(
                     rules,
                     CONDITION_DIRECTIVE_END,
                     i + 1,
                     rules.length,
                 );
+                const endLineIndex = endifSearch.endIndex;
+
                 if (endLineIndex === -1) {
                     throwError(
                         'Invalid directives: Condition end not found',
@@ -590,12 +654,23 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
                     );
                 }
 
-                const elseLineIndex = findConditionBlockEnd(
+                const elseSearch = findConditionBlockEnd(
                     rules,
                     CONDITION_ELSE_DIRECTIVE_START,
                     i + 1,
                     endLineIndex,
                 );
+
+                if (elseSearch.duplicateElseIndex !== -1) {
+                    throwError(
+                        'Found duplicate condition else branch:',
+                        rules[elseSearch.duplicateElseIndex],
+                        getContext(rules, elseSearch.duplicateElseIndex),
+                        urlOrigin,
+                    );
+                }
+
+                const elseLineIndex = elseSearch.endIndex;
                 let isConditionMatched = false;
                 try {
                     isConditionMatched = resolveCondition(rule, definedExpressions);
@@ -621,8 +696,8 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
                     if (rules[elseLineIndex].trim().length !== CONDITION_ELSE_DIRECTIVE_START.length) {
                         throwError(
                             'Found invalid directive !#else',
-                            rule,
-                            getContext(rules, i),
+                            rules[elseLineIndex],
+                            getContext(rules, elseLineIndex),
                             urlOrigin,
                         );
                     }
