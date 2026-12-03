@@ -24,7 +24,12 @@ import {
     stripKnownUrlCredentials,
     stripUrlCredentials,
 } from './common/url';
-import { resolveIncludePath, FILE_URL_TARGET_REGEXP, isWindowsPath } from './common/include-path';
+import {
+    resolveIncludePath,
+    FILE_URL_REGEXP,
+    FILE_URL_TARGET_REGEXP,
+    isWindowsPath,
+} from './common/include-path';
 
 /**
  * The utility tool resolves preprocessor directives in filter content.
@@ -241,6 +246,12 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     const URL_PREFIX_REGEXP = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 
     /**
+     * Scheme used to parse a protocol-relative URL, which `new URL()` cannot
+     * parse without a base URL.
+     */
+    const URL_SCHEME_PLACEHOLDER = 'http:';
+
+    /**
      * Checks if the opening and closing brackets in a string are balanced.
      *
      * @param str The input string to check for bracket balance.
@@ -293,17 +304,45 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     /**
      * Get the `filterOrigin` from url for relative path resolve.
      *
-     * The origin is everything before the last path separator: the last forward
-     * slash, or the last backslash for a Windows path. A query or fragment is
-     * not part of the directory. A backslash in a POSIX name or in a URL query
-     * or fragment is data, not a separator.
+     * For a URL source the origin is the directory URL from the URL parser, so
+     * it keeps the authority and drops the query and the fragment. A URL
+     * without a path therefore keeps its host instead of losing the authority
+     * to the slash in `://`.
+     *
+     * A Windows path and a `file:` URL are split at the last path separator. A
+     * backslash in a POSIX name is data, not a separator, and a backslash in a
+     * URL query or fragment cannot change the origin because they are cut
+     * first.
      *
      * @param url Filter file URL or local path.
      * @returns Valid origin url without a trailing slash.
      */
     const getFilterUrlOrigin = (url: string): string => {
-        const isLocalPath = !URL_PREFIX_REGEXP.test(url) || isWindowsPath(url);
-        const separatorSource = isLocalPath ? url : url.replace(/[?#].*$/, '');
+        const isFileUrl = FILE_URL_REGEXP.test(url);
+        const isWindowsLocalPath = !isFileUrl && isWindowsPath(url);
+        const isUrlSource = !isFileUrl && !isWindowsLocalPath && URL_PREFIX_REGEXP.test(url);
+
+        if (isUrlSource) {
+            const isProtocolRelative = url.startsWith('//');
+            const urlToParse = isProtocolRelative ? `${URL_SCHEME_PLACEHOLDER}${url}` : url;
+
+            try {
+                const directoryUrl = new URL('.', urlToParse).href.replace(/\/$/, '');
+
+                return isProtocolRelative
+                    ? directoryUrl.slice(URL_SCHEME_PLACEHOLDER.length)
+                    : directoryUrl;
+            } catch {
+                // An opaque URL has no directory. The separator split below
+                // keeps the previous behavior for it.
+            }
+        }
+
+        // A `file:` URL and a URL the parser rejected can carry a query or a
+        // fragment. A local path keeps `?` and `#` as file name characters.
+        const separatorSource = isUrlSource || isFileUrl
+            ? url.replace(/[?#].*$/, '')
+            : url;
         const lastSlash = separatorSource.lastIndexOf('/');
         const lastBackslash = isWindowsPath(separatorSource)
             || FILE_URL_TARGET_REGEXP.test(separatorSource)

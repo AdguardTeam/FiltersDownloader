@@ -662,6 +662,20 @@ describe('FiltersDownloader', () => {
             expect(scope.isDone()).toBe(true);
         });
 
+        it('resolves a relative include from a URL without a path', async () => {
+            const rootUrl = `${host}?list=a/b`;
+            const scope = nock(host)
+                .get('/?list=a/b')
+                .reply(200, '||main.com^\n!#include inclusion.txt', { 'Content-Type': 'text/plain' })
+                .get('/inclusion.txt')
+                .reply(200, '||included.com^', { 'Content-Type': 'text/plain' });
+
+            const filter = await FiltersDownloader.download(rootUrl);
+
+            expect(filter).toEqual(['||main.com^', '||included.com^']);
+            expect(scope.isDone()).toBe(true);
+        });
+
         it('resolves a relative include in a subdirectory and nested includes in it', async () => {
             const scope = nock(host)
                 .get(`${parentDirectory}/filter.txt`)
@@ -1158,6 +1172,36 @@ describe('FiltersDownloader', () => {
                 name: 'a URL with a slash in the query',
                 url: 'https://example.org/filters/main.txt?v=1/x',
                 expected: 'https://example.org/filters',
+            },
+            {
+                name: 'a URL with a backslash in the path',
+                url: 'https://example.org/filters\\main.txt',
+                expected: 'https://example.org/filters',
+            },
+            {
+                name: 'a URL without a path',
+                url: 'https://example.org',
+                expected: 'https://example.org',
+            },
+            {
+                name: 'a URL without a path with a slash in the query',
+                url: 'https://example.org?list=a/b',
+                expected: 'https://example.org',
+            },
+            {
+                name: 'a URL without a path with a slash in the fragment',
+                url: 'https://example.org#list=a/b',
+                expected: 'https://example.org',
+            },
+            {
+                name: 'a protocol-relative URL without a path',
+                url: '//example.org?list=a/b',
+                expected: '//example.org',
+            },
+            {
+                name: 'a file in the URL root',
+                url: 'https://example.org/main.txt',
+                expected: 'https://example.org',
             },
             {
                 name: 'a file URL with a backslash in the query',
