@@ -1471,6 +1471,91 @@ describe('FiltersDownloader', () => {
                 expect(filter).toHaveLength(54);
                 expect(scope.isDone()).toBe(true);
             });
+
+            it('removes diff path after a user-agent line and a blank line from included filter', async () => {
+                const basePath = 'http://localhost:3000';
+                const fixtureDir = 'fixtures/08_diff_path_after_user_agent';
+                const url = new URL(`./${fixtureDir}/filter.txt`, basePath).toString();
+
+                const scope = nock(basePath)
+                    .get(`/${fixtureDir}/filter.txt`)
+                    .once()
+                    .replyWithFile(200, path.resolve(__dirname, `${fixtureDir}/filter.txt`), {
+                        'Content-Type': 'text/plain',
+                    });
+
+                scope
+                    .get(`/${fixtureDir}/filter_2.txt`)
+                    .once()
+                    .replyWithFile(200, path.resolve(__dirname, `${fixtureDir}/filter_2.txt`), {
+                        'Content-Type': 'text/plain',
+                    });
+
+                const prevRawFilter = await fs.readFile(
+                    path.resolve(__dirname, `${fixtureDir}/filter_v1.0.0.txt`),
+                    'utf-8',
+                );
+
+                const { filter } = await FiltersDownloader.downloadWithRaw(url, {
+                    force: false,
+                    rawFilter: prevRawFilter,
+                });
+
+                expect(filter).toEqual([
+                    '! Title: Simple Example List',
+                    '! Version: v1.0.2',
+                    '||example.net^',
+                    '[Adblock Plus 2.0]',
+                    '! Title: Simple Filter 2',
+                    // A whitespace-only line is the blank line that survives
+                    // the split of the downloaded content into rules.
+                    ' ',
+                    '! Version: v1.0.0',
+                    '||included2.com^',
+                ]);
+                expect(scope.isDone()).toBe(true);
+            });
+
+            it('keeps diff path after the first rule of included filter', async () => {
+                const basePath = 'http://localhost:3000';
+                const fixtureDir = 'fixtures/09_diff_path_after_first_rule';
+                const url = new URL(`./${fixtureDir}/filter.txt`, basePath).toString();
+
+                const scope = nock(basePath)
+                    .get(`/${fixtureDir}/filter.txt`)
+                    .once()
+                    .replyWithFile(200, path.resolve(__dirname, `${fixtureDir}/filter.txt`), {
+                        'Content-Type': 'text/plain',
+                    });
+
+                scope
+                    .get(`/${fixtureDir}/filter_2.txt`)
+                    .once()
+                    .replyWithFile(200, path.resolve(__dirname, `${fixtureDir}/filter_2.txt`), {
+                        'Content-Type': 'text/plain',
+                    });
+
+                const prevRawFilter = await fs.readFile(
+                    path.resolve(__dirname, `${fixtureDir}/filter_v1.0.0.txt`),
+                    'utf-8',
+                );
+
+                const { filter } = await FiltersDownloader.downloadWithRaw(url, {
+                    force: false,
+                    rawFilter: prevRawFilter,
+                });
+
+                expect(filter).toEqual([
+                    '! Title: Simple Example List',
+                    '! Version: v1.0.2',
+                    '||example.net^',
+                    '! Title: Simple Filter 2',
+                    '||included-before-rule.com^',
+                    '! Diff-Path: patches/after-rule.patch',
+                    '||included-after-rule.com^',
+                ]);
+                expect(scope.isDone()).toBe(true);
+            });
         });
         describe('URL with credentials', () => {
             it('downloads the full filter and sends the Authorization header', async () => {

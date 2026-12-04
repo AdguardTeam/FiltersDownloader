@@ -1,0 +1,4 @@
+! Title: Simple Filter 2
+||included-before-rule.com^
+! Diff-Path: patches/after-rule.patch
+||included-after-rule.com^

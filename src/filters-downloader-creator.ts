@@ -852,12 +852,24 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
 
         const DIFF_PATH_HEADER = '! Diff-Path:';
 
-        // A header can belong only to the leading comment block. Stop the scan
-        // at the first rule, so a large filter does not pay for a scan of all
-        // its rules. The original array is returned when it has no such header,
-        // so an include without a header is not copied.
+        // A `! Diff-Path:` line can belong only to the leading header block.
+        // Stop the scan at the first rule, so a large filter does not pay for a
+        // scan of all its rules. The original array is returned when the block
+        // has no such line, so an include without one is not copied.
+        //
+        // The block includes an optional first user-agent line, such as
+        // `[Adblock Plus 2.0]`, which diff-builder keeps first, and blank lines.
         let headerEnd = 0;
-        while (headerEnd < filter.length && filter[headerEnd].trim().startsWith('!')) {
+        while (headerEnd < filter.length) {
+            const trimmedLine = filter[headerEnd].trim();
+            // A user-agent line is valid only as the first line of a list.
+            const isUserAgentLine = headerEnd === 0 && trimmedLine.startsWith('[');
+            const isCommentOrBlank = trimmedLine === '' || trimmedLine.startsWith('!');
+
+            if (!isCommentOrBlank && !isUserAgentLine) {
+                break;
+            }
+
             headerEnd += 1;
         }
 

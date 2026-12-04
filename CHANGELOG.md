@@ -100,9 +100,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the context lines.
 - The `Found invalid directive !#else` error now names the `!#else` line and
   includes the context lines.
-- An include no longer keeps `! Diff-Path:` header lines from its leading
-  comment block, including consecutive lines and lines after a long header
-  block.
+- An include no longer keeps `! Diff-Path:` lines from its leading header
+  block, including consecutive lines and lines after a user-agent line such as
+  `[Adblock Plus 2.0]`.
 
 ### Security
 
