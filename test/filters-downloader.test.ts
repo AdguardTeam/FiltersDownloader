@@ -1167,6 +1167,10 @@ describe('FiltersDownloader', () => {
         ).toString();
 
         describe('external includes', () => {
+            afterEach(() => {
+                nock.cleanAll();
+            });
+
             it.each([
                 {
                     name: 'relative self include',
@@ -1188,6 +1192,22 @@ describe('FiltersDownloader', () => {
                 expect(message).toContain("URL: '");
                 expect(message).toContain('Context:');
                 expect(message).toContain('10_cyclic_includes/external');
+            });
+
+            it('rejects an absolute self include', async () => {
+                const host = 'http://localhost:3000';
+                const url = `${host}/fixtures/10_cyclic_includes/external/self-absolute-url.txt`;
+                const scope = nock(host)
+                    .get('/fixtures/10_cyclic_includes/external/self-absolute-url.txt')
+                    .reply(200, `||external-self-absolute-url.com^\n!#include ${url}`, {
+                        'Content-Type': 'text/plain',
+                    });
+
+                const error = await FiltersDownloader.download(url).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Cyclic include detected');
+                expect(scope.isDone()).toBe(true);
             });
 
             it('rejects a mutual include', async () => {
