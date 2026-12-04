@@ -2059,6 +2059,21 @@ last.com`,
             },
         );
 
+        it.skipIf(process.platform === 'win32')(
+            'resolves nested relative includes under a POSIX directory name with a backslash',
+            async () => {
+                await withTempDirectory(async (directory) => {
+                    const origin = path.join(directory, 'a\\b');
+                    const fixture = path.resolve(__dirname, './fixtures/05_backslash_origin');
+                    await fs.cp(fixture, origin, { recursive: true });
+
+                    const list = await FiltersDownloader.download(path.join(origin, 'filter.txt'));
+
+                    expect(list).toEqual(['||main.com^', '||included.com^', '||nested.com^']);
+                });
+            },
+        );
+
         it('resolves a relative include when the filter origin is null', async () => {
             // mock file system
             mockFs({

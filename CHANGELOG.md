@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A relative `!#include` in a filter under an absolute POSIX directory whose
+  name contains a backslash now loads the included file.
 - `getFilterUrlOrigin()` now returns the directory of a Windows path with
   backslash separators. A relative `!#include` in a filter loaded from such a
   path resolves inside the filter directory, including a filter in a drive
