@@ -1,0 +1,2 @@
+||main.com^
+!#include sub/inc.txt

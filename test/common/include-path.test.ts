@@ -248,6 +248,42 @@ const localCases: IncludePathCase[] = [
         expected: 'sub\\inclusion.txt',
     },
     {
+        name: 'keeps forward slashes for an include under a POSIX origin with a backslash',
+        includePath: 'sub/inc.txt',
+        filterOrigin: '/data/a\\b/filters',
+        expected: 'sub/inc.txt',
+    },
+    {
+        name: 'keeps forward slashes for a deeper include under a POSIX origin with a backslash',
+        includePath: 'sub/dir/inc.txt',
+        filterOrigin: '/data/a\\b/filters',
+        expected: 'sub/dir/inc.txt',
+    },
+    {
+        name: 'keeps forward slashes for an include under a forward-slash Windows drive origin',
+        includePath: 'sub/inc.txt',
+        filterOrigin: 'C:/data/filters',
+        expected: 'sub/inc.txt',
+    },
+    {
+        name: 'treats a backslash-only relative origin as a Windows path',
+        includePath: 'sub/inc.txt',
+        filterOrigin: 'a\\b',
+        expected: 'sub\\inc.txt',
+    },
+    {
+        name: 'resolves a forward-slash include under a Windows drive origin',
+        includePath: 'sub/inc.txt',
+        filterOrigin: 'C:\\data\\filters',
+        expected: 'sub\\inc.txt',
+    },
+    {
+        name: 'resolves a forward-slash include under a UNC origin',
+        includePath: 'sub/inc.txt',
+        filterOrigin: '\\\\server\\share\\filters',
+        expected: 'sub\\inc.txt',
+    },
+    {
         name: 'ignores a Windows include that escapes the directory',
         includePath: '..\\secret.txt',
         filterOrigin: 'C:\\lists\\main',

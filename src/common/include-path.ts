@@ -165,6 +165,21 @@ const resolveUrlIncludePath = (includePath: string, filterOrigin: string): strin
 const DRIVE_ROOT_PATH_REGEXP = /^[a-zA-Z]:\/$/;
 
 /**
+ * Checks whether a path uses only backslash separators.
+ *
+ * A forward slash anywhere in the path means the join to the origin uses a
+ * forward slash, even when the path also contains a backslash. Only a path
+ * with a backslash and no forward slash uses a backslash.
+ *
+ * @param path Local path.
+ *
+ * @returns `true` if the path uses only backslashes as separators.
+ */
+export const usesBackslashSeparators = (path: string): boolean => (
+    path.includes('\\') && !path.includes('/')
+);
+
+/**
  * Checks whether a local path uses Windows separators or a drive prefix.
  *
  * @param path Local path.
@@ -172,7 +187,7 @@ const DRIVE_ROOT_PATH_REGEXP = /^[a-zA-Z]:\/$/;
  * @returns `true` if the path is a Windows path.
  */
 export const isWindowsPath = (path: string): boolean => {
-    return /^[a-zA-Z]:(?:[\\/]|$)/.test(path) || (path.includes('\\') && !path.includes('/'));
+    return /^[a-zA-Z]:(?:[\\/]|$)/.test(path) || usesBackslashSeparators(path);
 };
 
 /**
@@ -369,15 +384,20 @@ const getRelativeLocalPath = (targetPath: string, directoryPath: string): string
 };
 
 /**
- * Applies the separators of the filter origin to a relative path.
+ * Applies the separators used to join an include path to the filter origin.
+ *
+ * A path that uses only backslashes is a Windows path, so the relative path
+ * uses backslashes too. A path with a forward slash keeps them, even when a
+ * POSIX directory name contains a backslash, because the origin joiner uses a
+ * forward slash for it.
  *
  * @param relativePath Relative path with forward slashes.
  * @param filterOrigin Directory of the file that contains the directive.
  *
- * @returns Relative path with the separators of the filter origin.
+ * @returns Relative path with the separators used to join it to the origin.
  */
 const applyOriginSeparators = (relativePath: string, filterOrigin: string): string => {
-    return filterOrigin.includes('\\')
+    return usesBackslashSeparators(filterOrigin)
         ? relativePath.replace(/\//g, '\\')
         : relativePath;
 };

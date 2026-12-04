@@ -1,0 +1,2 @@
+||included.com^
+!#include deep/nested.txt
