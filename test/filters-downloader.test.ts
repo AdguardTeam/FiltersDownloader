@@ -1210,6 +1210,38 @@ describe('FiltersDownloader', () => {
                 expect(scope.isDone()).toBe(true);
             });
 
+            it('canonicalizes a root URL before the first include', async () => {
+                const host = 'https://example.org';
+                const url = `${host}:443/f.txt`;
+                const scope = nock(host)
+                    .get('/f.txt')
+                    .reply(200, '||canonical-root.com^\n!#include f.txt', {
+                        'Content-Type': 'text/plain',
+                    });
+
+                const error = await FiltersDownloader.download(url).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Cyclic include detected');
+                expect(scope.isDone()).toBe(true);
+            });
+
+            it('rejects a relative self include before the repeated download', async () => {
+                const host = 'http://localhost:3000';
+                const url = `${host}/fixtures/10_cyclic_includes/external/self.txt`;
+                const scope = nock(host)
+                    .get('/fixtures/10_cyclic_includes/external/self.txt')
+                    .reply(200, '||external-self.com^\n!#include self.txt', {
+                        'Content-Type': 'text/plain',
+                    });
+
+                const error = await FiltersDownloader.download(url).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Cyclic include detected');
+                expect(scope.isDone()).toBe(true);
+            });
+
             it('rejects a mutual include', async () => {
                 const error = await FiltersDownloader.download(externalUrl('mutual-a.txt'))
                     .catch((e: Error) => e);
@@ -1265,6 +1297,88 @@ describe('FiltersDownloader', () => {
                     ['!#include mutual-a.txt'],
                     path.join(fixtureDirectory, 'local'),
                 )).rejects.toThrow('Cyclic include detected');
+            });
+
+            it('rejects a self include from a `file:` URL root', async () => {
+                await withTempDirectory(async (directory) => {
+                    const filterPath = path.join(directory, 'rules.txt');
+                    await fs.writeFile(filterPath, '||file-root.com^\n!#include rules.txt');
+
+                    await expect(FiltersDownloader.download(pathToFileURL(filterPath).href))
+                        .rejects.toThrow('Cyclic include detected');
+                });
+            });
+
+            it('rejects a self include from a Windows root', async () => {
+                mockFs({
+                    'C:\\filters\\rules.txt': '||windows-root.com^\n!#include rules.txt',
+                });
+
+                try {
+                    await expect(FiltersDownloader.download('C:\\filters\\rules.txt'))
+                        .rejects.toThrow('Cyclic include detected');
+                } finally {
+                    mockFs.restore();
+                }
+            });
+        });
+
+        describe('downloadWithRaw early returns', () => {
+            afterEach(() => {
+                nock.cleanAll();
+            });
+
+            it('resolves includes when the patch request is unacceptable', async () => {
+                const host = 'http://localhost:3000';
+                const url = `${host}/fixtures/patch-unacceptable/filter.txt`;
+                const rawFilter = [
+                    '! Diff-Path: patches/v1.0.0-s-1702460891-5.patch',
+                    '||example.org^',
+                    '!#include included.txt',
+                ].join('\n');
+                const patchScope = nock(host)
+                    .get('/fixtures/patch-unacceptable/patches/v1.0.0-s-1702460891-5.patch')
+                    .reply(500);
+                const includeScope = nock(host)
+                    .get('/fixtures/patch-unacceptable/included.txt')
+                    .reply(200, '||included.com^', { 'Content-Type': 'text/plain' });
+
+                const result = await FiltersDownloader.downloadWithRaw(url, { rawFilter });
+
+                expect(result.isPatchUpdateFailed).toBe(true);
+                expect(result.filter).toEqual([
+                    '! Diff-Path: patches/v1.0.0-s-1702460891-5.patch',
+                    '||example.org^',
+                    '||included.com^',
+                ]);
+                expect(patchScope.isDone()).toBe(true);
+                expect(includeScope.isDone()).toBe(true);
+            });
+
+            it('resolves includes when the patch does not change the filter', async () => {
+                const host = 'http://localhost:3000';
+                const url = `${host}/fixtures/patch-unchanged/filter.txt`;
+                const rawFilter = [
+                    '! Diff-Path: patches/v1.0.1-s-1702460925-5.patch',
+                    '||example.org^',
+                    '!#include included.txt',
+                ].join('\n');
+                const patchScope = nock(host)
+                    .get('/fixtures/patch-unchanged/patches/v1.0.1-s-1702460925-5.patch')
+                    .reply(204);
+                const includeScope = nock(host)
+                    .get('/fixtures/patch-unchanged/included.txt')
+                    .reply(200, '||included.com^', { 'Content-Type': 'text/plain' });
+
+                const result = await FiltersDownloader.downloadWithRaw(url, { rawFilter });
+
+                expect(result.filter).toEqual([
+                    '! Diff-Path: patches/v1.0.1-s-1702460925-5.patch',
+                    '||example.org^',
+                    '||included.com^',
+                ]);
+                expect(patchScope.isDone()).toBe(true);
+                expect(includeScope.isDone()).toBe(true);
             });
         });
 

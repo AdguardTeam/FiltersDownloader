@@ -421,11 +421,56 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         }
 
         if (ABSOLUTE_URL_REGEXP.test(filterOrigin)) {
-            return `${filterOrigin}/${url}`;
+            const separator = filterOrigin.endsWith('/') ? '' : '/';
+
+            return `${filterOrigin}${separator}${url.replace(/^[\\/]+/, '')}`;
         }
 
         return `${filterOrigin}${getOriginPathSeparator(filterOrigin)}${url}`;
     };
+
+    /**
+     * Returns the canonical form of a root filter URL for the include path.
+     *
+     * Include keys are normalized by the URL parser, so the root URL must use
+     * the same form. Otherwise a non-canonical root URL, for example one with
+     * an explicit default port or an uppercase host, starts one repeated
+     * download before the cycle is detected. A local path is returned as is.
+     *
+     * @param url Root filter URL or local path.
+     *
+     * @returns Canonical URL for the include path.
+     */
+    const getCanonicalFilterUrl = (url: string): string => {
+        if (!REGEXP_EXTERNAL_ABSOLUTE_URL.test(url)) {
+            return url;
+        }
+
+        const isProtocolRelative = url.startsWith('//');
+        const urlToParse = isProtocolRelative ? `${URL_SCHEME_PLACEHOLDER}${url}` : url;
+
+        try {
+            const parsedUrl = new URL(urlToParse);
+            const canonicalUrl = isProtocolRelative
+                ? serializeUrlWithExplicitPort(parsedUrl, url)
+                : parsedUrl.href;
+
+            return isProtocolRelative
+                ? canonicalUrl.slice(URL_SCHEME_PLACEHOLDER.length)
+                : canonicalUrl;
+        } catch {
+            return url;
+        }
+    };
+
+    /**
+     * Creates the include path for a root filter.
+     *
+     * @param url Root filter URL or local path.
+     *
+     * @returns Include path with the canonical root URL.
+     */
+    const createIncludePath = (url: string): Set<string> => new Set<string>([getCanonicalFilterUrl(url)]);
 
     /**
      * Returns the origin to resolve includes against.
@@ -1217,7 +1262,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             resolveDirectives: true,
             validateChecksum: options?.validateChecksum,
             validateChecksumStrict: options?.validateChecksumStrict,
-            includePath: new Set<string>([url]),
+            includePath: createIncludePath(url),
         });
 
         // if 'allowEmptyResponse' option is not set, an empty filter will not be loaded.
@@ -1274,7 +1319,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             filterUrlOrigin = getFilterUrlOrigin(url);
         }
 
-        const includePath = new Set<string>([url]);
+        const includePath = createIncludePath(url);
 
         const result = await downloadFilterRules(url, {
             filterOrigin: filterUrlOrigin,
@@ -1355,8 +1400,15 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             });
         } catch (e) {
             if (e instanceof UnacceptableResponseError) {
+                const filter = await resolveConditionsAndIncludes(
+                    options.rawFilter,
+                    options,
+                    getIncludeFilterOrigin(url, filterUrlOrigin),
+                    createIncludePath(url),
+                );
+
                 return {
-                    filter: splitFilter(options.rawFilter),
+                    filter,
                     rawFilter: options.rawFilter,
                     isPatchUpdateFailed: true,
                     headers: undefined,
@@ -1382,10 +1434,17 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             ? await FileDownloadWrapper.getExternalFileHeaders(url)
             : undefined;
 
-        // if nothing changed, then return result as is
+        // if nothing changed, then return the resolved result
         if (rawFilter === options.rawFilter) {
+            const filter = await resolveConditionsAndIncludes(
+                options.rawFilter,
+                options,
+                getIncludeFilterOrigin(url, filterUrlOrigin),
+                createIncludePath(url),
+            );
+
             return {
-                filter: splitFilter(options.rawFilter),
+                filter,
                 rawFilter: options.rawFilter,
                 headers,
             };
@@ -1395,7 +1454,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             rawFilter,
             options,
             getIncludeFilterOrigin(url, filterUrlOrigin),
-            new Set<string>([url]),
+            createIncludePath(url),
         );
 
         return {
