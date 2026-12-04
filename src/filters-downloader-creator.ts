@@ -72,7 +72,12 @@ interface DownloadOptions {
     filterOrigin?: string,
     validateChecksum?: boolean,
     validateChecksumStrict?: boolean
-    allowEmptyResponse?: boolean
+    allowEmptyResponse?: boolean,
+    /**
+     * URLs on the current include path. The root filter URL is the first value.
+     * The set detects a cyclic include before the repeated download starts.
+     */
+    includePath?: Set<string>
 }
 
 /**
@@ -391,6 +396,36 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     const getOriginPathSeparator = (filterOrigin: string): string => (
         usesBackslashSeparators(filterOrigin) ? '\\' : '/'
     );
+
+    /**
+     * Returns the URL that the download path reads for a filter source.
+     *
+     * An absolute URL is complete. A relative path is joined to the origin with
+     * the same separator that the local loader uses, and a URL origin gets the
+     * forward slash that the external loader uses. The result is the canonical
+     * key of the include path, so a relative target, a root-absolute target,
+     * and an absolute target of the same file produce the same key.
+     *
+     * @param url Filter file URL or include path.
+     * @param filterOrigin Directory of the file that contains the directive.
+     *
+     * @returns Canonical URL of the filter source.
+     */
+    const getFilterSourceUrl = (url: string, filterOrigin?: string): string => {
+        if (typeof filterOrigin !== 'string' || filterOrigin === '') {
+            return url;
+        }
+
+        if (ABSOLUTE_URL_REGEXP.test(url)) {
+            return url;
+        }
+
+        if (ABSOLUTE_URL_REGEXP.test(filterOrigin)) {
+            return `${filterOrigin}/${url}`;
+        }
+
+        return `${filterOrigin}${getOriginPathSeparator(filterOrigin)}${url}`;
+    };
 
     /**
      * Returns the origin to resolve includes against.
@@ -787,6 +822,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      * @param definedExpressions An object with the defined properties.
      * @param context Previous lines for better error messages.
      * These properties might be used in pre-processor directives (`#if`, etc.).
+     * @param includePath URLs on the current include path, used to detect a cycle.
      *
      * @returns A promise that resolves with the rules from the include.
      * @throws Error if failed to resolve the include directive.
@@ -796,6 +832,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         filterOrigin?: string,
         definedExpressions?: DefinedExpressions,
         context?: string,
+        includePath: Set<string> = new Set(),
     ): Promise<string[]> => {
         const includeTarget = line.substring(INCLUDE_DIRECTIVE.length).trim();
         let url = includeTarget;
@@ -824,6 +861,14 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             url = resolvedIncludePath;
         }
 
+        const filterSourceUrl = getFilterSourceUrl(url, filterOrigin);
+
+        if (includePath.has(filterSourceUrl)) {
+            throwError('Cyclic include detected', line, context, filterOrigin);
+        }
+
+        includePath.add(filterSourceUrl);
+
         let filter: string[] = [];
         try {
             // eslint-disable-next-line @typescript-eslint/no-use-before-define
@@ -831,6 +876,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
                 filterOrigin,
                 definedExpressions,
                 resolveDirectives: true,
+                includePath,
             });
             filter = downloadResult.filter;
         } catch (error: unknown) {
@@ -849,6 +895,8 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
                     [includeTarget, stripKnownUrlCredentials(includeTarget)],
                 ],
             );
+        } finally {
+            includePath.delete(filterSourceUrl);
         }
 
         const DIFF_PATH_HEADER = '! Diff-Path:';
@@ -919,6 +967,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      * directory is unknown. A `null` value is treated the same way.
      * @param definedExpressions An object with the defined expressions for conditions resolution.
      * These properties might be used in pre-processor directives (`#if`, etc.).
+     * @param includePath URLs on the current include path, used to detect a cycle.
      *
      * @returns A promise that resolves with the rules in filter order.
      */
@@ -926,6 +975,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         rules: string[],
         filterOrigin?: string,
         definedExpressions?: DefinedExpressions,
+        includePath: Set<string> = new Set(),
     ): Promise<string[]> => {
         const result: string[] = [];
         // The rules are resolved one at a time on purpose. A promise for every
@@ -950,6 +1000,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
                 filterOrigin,
                 definedExpressions,
                 getContext(rules, i),
+                includePath,
             );
 
             // Pushing the rules one by one avoids an argument limit for a large
@@ -988,10 +1039,8 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     ): Promise<DownloadResult> => {
         const filterUrlOrigin = downloadOptions?.filterOrigin;
 
-        const filterUrl = !ABSOLUTE_URL_REGEXP.test(url) && ABSOLUTE_URL_REGEXP.test(filterUrlOrigin || '')
-            // getting absolute url for external file with relative url
-            ? `${filterUrlOrigin}/${url}`
-            : url;
+        // Get the absolute URL for an external file with a relative URL.
+        const filterUrl = getFilterSourceUrl(url, filterUrlOrigin);
 
         const downloadResult = await FileDownloadWrapper.getExternalFile(filterUrl);
         const { content: rawFilter, headers } = downloadResult;
@@ -1018,6 +1067,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             conditionsResult,
             urlOrigin,
             downloadOptions.definedExpressions,
+            downloadOptions.includePath,
         );
 
         return {
@@ -1080,9 +1130,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             throw new Error(`An absolute file URL cannot be resolved against the filter origin: '${url}'`);
         }
 
-        const urlToLoad = filterOrigin
-            ? `${filterOrigin}${getOriginPathSeparator(filterOrigin)}${url}`
-            : url;
+        const urlToLoad = getFilterSourceUrl(url, filterOrigin);
 
         const downloadResult = await FileDownloadWrapper.getLocalFile(urlToLoad);
         const { content: rawFilter, headers } = downloadResult;
@@ -1106,7 +1154,12 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         const urlOrigin = getFilterUrlOrigin(urlToLoad);
         // Resolve 'if' conditions and 'includes' directives
         const conditionsResult = resolveConditions(filterContent, downloadOptions.definedExpressions, urlOrigin);
-        const includesResult = await resolveIncludes(conditionsResult, urlOrigin, downloadOptions.definedExpressions);
+        const includesResult = await resolveIncludes(
+            conditionsResult,
+            urlOrigin,
+            downloadOptions.definedExpressions,
+            downloadOptions.includePath,
+        );
         return {
             filter: includesResult,
             rawFilter,
@@ -1164,6 +1217,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             resolveDirectives: true,
             validateChecksum: options?.validateChecksum,
             validateChecksumStrict: options?.validateChecksumStrict,
+            includePath: new Set<string>([url]),
         });
 
         // if 'allowEmptyResponse' option is not set, an empty filter will not be loaded.
@@ -1186,6 +1240,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      * @param rawFilter The raw filter to be resolved.
      * @param options The options used in the resolution process.
      * @param filterUrlOrigin The origin of the filter URL.
+     * @param includePath URLs on the current include path, used to detect a cycle.
      *
      * @returns A Promise that resolves to the result of resolving the includes.
      */
@@ -1193,6 +1248,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         rawFilter: string,
         options: DownloadWithRawOptions,
         filterUrlOrigin?: string,
+        includePath: Set<string> = new Set(),
     ): Promise<string[]> {
         const filter = splitFilter(rawFilter);
         const resolvedConditionsResult = resolveConditions(filter, options.definedExpressions, filterUrlOrigin);
@@ -1200,6 +1256,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             resolvedConditionsResult,
             filterUrlOrigin,
             options.definedExpressions,
+            includePath,
         );
     }
 
@@ -1217,6 +1274,8 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             filterUrlOrigin = getFilterUrlOrigin(url);
         }
 
+        const includePath = new Set<string>([url]);
+
         const result = await downloadFilterRules(url, {
             filterOrigin: filterUrlOrigin,
             definedExpressions: options.definedExpressions,
@@ -1224,6 +1283,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             resolveDirectives: false,
             validateChecksum: options.validateChecksum,
             validateChecksumStrict: options.validateChecksumStrict,
+            includePath,
         });
 
         // if 'allowEmptyResponse' option is not set, an empty filter will not be loaded.
@@ -1241,6 +1301,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             result.rawFilter,
             options,
             getIncludeFilterOrigin(url, filterUrlOrigin),
+            includePath,
         );
 
         return {
@@ -1334,6 +1395,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             rawFilter,
             options,
             getIncludeFilterOrigin(url, filterUrlOrigin),
+            new Set<string>([url]),
         );
 
         return {

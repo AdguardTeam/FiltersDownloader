@@ -1,0 +1,2 @@
+||external-left.com^
+!#include shared.txt

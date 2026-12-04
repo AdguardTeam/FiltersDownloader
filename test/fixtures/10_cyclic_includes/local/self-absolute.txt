@@ -1,0 +1,2 @@
+||local-self-absolute.com^
+!#include /self-absolute.txt
