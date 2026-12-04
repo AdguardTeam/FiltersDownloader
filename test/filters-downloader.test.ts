@@ -1188,7 +1188,7 @@ describe('FiltersDownloader', () => {
 
                 expect(error).toBeInstanceOf(Error);
                 const { message } = error as Error;
-                expect(message).toContain(`Cyclic include detected '${directive}'`);
+                expect(message.startsWith(`Cyclic include detected '${directive}'`)).toBe(true);
                 expect(message).toContain("URL: '");
                 expect(message).toContain('Context:');
                 expect(message).toContain('10_cyclic_includes/external');
@@ -1206,7 +1206,7 @@ describe('FiltersDownloader', () => {
                 const error = await FiltersDownloader.download(url).catch((e: Error) => e);
 
                 expect(error).toBeInstanceOf(Error);
-                expect((error as Error).message).toContain('Cyclic include detected');
+                expect((error as Error).message.startsWith('Cyclic include detected')).toBe(true);
                 expect(scope.isDone()).toBe(true);
             });
 
@@ -1311,8 +1311,8 @@ describe('FiltersDownloader', () => {
                 const error = await FiltersDownloader.download(url).catch((e: Error) => e);
 
                 expect(error).toBeInstanceOf(Error);
-                expect((error as Error).message)
-                    .toContain(`Cyclic include detected '${directive}'`);
+                expect((error as Error).message
+                    .startsWith(`Cyclic include detected '${directive}'`)).toBe(true);
             });
 
             it('rejects a mutual include', async () => {
@@ -1336,7 +1336,7 @@ describe('FiltersDownloader', () => {
                     await fs.writeFile(filterPath, '||file-root.com^\n!#include rules.txt');
 
                     await expect(FiltersDownloader.download(pathToFileURL(filterPath).href))
-                        .rejects.toThrow('Cyclic include detected');
+                        .rejects.toThrow(/^Cyclic include detected/);
                 });
             });
 
@@ -1347,7 +1347,7 @@ describe('FiltersDownloader', () => {
 
                 try {
                     await expect(FiltersDownloader.download('C:\\filters\\rules.txt'))
-                        .rejects.toThrow('Cyclic include detected');
+                        .rejects.toThrow(/^Cyclic include detected/);
                 } finally {
                     mockFs.restore();
                 }
