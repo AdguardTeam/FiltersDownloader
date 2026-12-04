@@ -851,15 +851,53 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             );
         }
 
-        const MAX_LINES_TO_SCAN = 50;
-        // Math.min inside for loop, because filter.length changes
-        for (let i = 0; i < Math.min(MAX_LINES_TO_SCAN, filter.length); i += 1) {
-            if (filter[i].trim().startsWith('! Diff-Path:')) {
-                filter.splice(i, 1);
+        const DIFF_PATH_HEADER = '! Diff-Path:';
+
+        // A `! Diff-Path:` line can belong only to the leading header block.
+        // Stop the scan at the first rule, so a large filter does not pay for a
+        // scan of all its rules. The original array is returned when the block
+        // has no such line, so an include without one is not copied.
+        //
+        // The block includes an optional first user-agent line, such as
+        // `[Adblock Plus 2.0]`, which diff-builder keeps first, and blank lines.
+        let headerEnd = 0;
+        while (headerEnd < filter.length) {
+            const trimmedLine = filter[headerEnd].trim();
+            // A user-agent line is valid only as the first line of a list.
+            const isUserAgentLine = headerEnd === 0 && trimmedLine.startsWith('[');
+            const isCommentOrBlank = trimmedLine === '' || trimmedLine.startsWith('!');
+
+            if (!isCommentOrBlank && !isUserAgentLine) {
+                break;
+            }
+
+            headerEnd += 1;
+        }
+
+        let firstDiffPathIndex = -1;
+        for (let i = 0; i < headerEnd; i += 1) {
+            if (filter[i].trim().startsWith(DIFF_PATH_HEADER)) {
+                firstDiffPathIndex = i;
+                break;
             }
         }
 
-        return filter;
+        if (firstDiffPathIndex === -1) {
+            return filter;
+        }
+
+        const filterWithoutDiffPath = filter.slice(0, firstDiffPathIndex);
+
+        for (let i = firstDiffPathIndex + 1; i < filter.length; i += 1) {
+            const filterLine = filter[i];
+            const isDiffPath = i < headerEnd && filterLine.trim().startsWith(DIFF_PATH_HEADER);
+
+            if (!isDiffPath) {
+                filterWithoutDiffPath.push(filterLine);
+            }
+        }
+
+        return filterWithoutDiffPath;
     };
 
     /**

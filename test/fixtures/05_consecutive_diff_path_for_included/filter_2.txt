@@ -1,0 +1,5 @@
+! Diff-Path: patches/a.patch
+! Diff-Path: patches/b.patch
+! Title: Simple Filter 2
+! Version: v1.0.0
+||included2.com^

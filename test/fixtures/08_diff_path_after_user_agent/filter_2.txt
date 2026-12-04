@@ -1,0 +1,6 @@
+[Adblock Plus 2.0]
+! Title: Simple Filter 2
+ 
+! Diff-Path: patches/after-user-agent.patch
+! Version: v1.0.0
+||included2.com^
