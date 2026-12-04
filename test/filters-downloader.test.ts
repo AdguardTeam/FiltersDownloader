@@ -1365,6 +1365,12 @@ describe('FiltersDownloader', () => {
                 const rawFilter = [
                     '! Diff-Path: patches/v1.0.0-s-1702460891-5.patch',
                     '||example.org^',
+                    '!#if adguard',
+                    '||condition-true.com^',
+                    '!#endif',
+                    '!#if adguard_ext_safari',
+                    '||condition-false.com^',
+                    '!#endif',
                     '!#include included.txt',
                 ].join('\n');
                 const patchScope = nock(host)
@@ -1374,12 +1380,16 @@ describe('FiltersDownloader', () => {
                     .get('/fixtures/patch-unacceptable/included.txt')
                     .reply(200, '||included.com^', { 'Content-Type': 'text/plain' });
 
-                const result = await FiltersDownloader.downloadWithRaw(url, { rawFilter });
+                const result = await FiltersDownloader.downloadWithRaw(url, {
+                    rawFilter,
+                    definedExpressions: { adguard: true },
+                });
 
                 expect(result.isPatchUpdateFailed).toBe(true);
                 expect(result.filter).toEqual([
                     '! Diff-Path: patches/v1.0.0-s-1702460891-5.patch',
                     '||example.org^',
+                    '||condition-true.com^',
                     '||included.com^',
                 ]);
                 expect(patchScope.isDone()).toBe(true);
