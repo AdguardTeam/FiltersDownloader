@@ -1329,7 +1329,6 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             resolveDirectives: false,
             validateChecksum: options.validateChecksum,
             validateChecksumStrict: options.validateChecksumStrict,
-            includePath,
         });
 
         // if 'allowEmptyResponse' option is not set, an empty filter will not be loaded.
