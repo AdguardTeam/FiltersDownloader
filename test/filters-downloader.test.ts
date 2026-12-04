@@ -1222,24 +1222,55 @@ describe('FiltersDownloader', () => {
                 const error = await FiltersDownloader.download(url).catch((e: Error) => e);
 
                 expect(error).toBeInstanceOf(Error);
-                expect((error as Error).message).toContain('Cyclic include detected');
+                expect((error as Error).message.startsWith('Cyclic include detected')).toBe(true);
                 expect(scope.isDone()).toBe(true);
             });
 
-            it('rejects a relative self include before the repeated download', async () => {
-                const host = 'http://localhost:3000';
-                const url = `${host}/fixtures/10_cyclic_includes/external/self.txt`;
+            it.each([
+                'https://example.org:443/f.txt',
+                'https://EXAMPLE.org/f.txt',
+            ])('canonicalizes an absolute include target %s', async (directive) => {
+                const host = 'https://example.org';
+                const url = `${host}/f.txt`;
+                let requestCount = 0;
                 const scope = nock(host)
-                    .get('/fixtures/10_cyclic_includes/external/self.txt')
-                    .reply(200, '||external-self.com^\n!#include self.txt', {
-                        'Content-Type': 'text/plain',
+                    .get('/f.txt')
+                    .reply(() => {
+                        requestCount += 1;
+
+                        return [200, `||canonical-absolute.com^\n!#include ${directive}`, {
+                            'Content-Type': 'text/plain',
+                        }];
                     });
 
                 const error = await FiltersDownloader.download(url).catch((e: Error) => e);
 
                 expect(error).toBeInstanceOf(Error);
-                expect((error as Error).message).toContain('Cyclic include detected');
+                expect((error as Error).message.startsWith('Cyclic include detected')).toBe(true);
                 expect(scope.isDone()).toBe(true);
+                expect(requestCount).toBe(1);
+            });
+
+            it('rejects a relative self include before the repeated download', async () => {
+                const host = 'http://localhost:3000';
+                const url = `${host}/fixtures/10_cyclic_includes/external/self.txt`;
+                let requestCount = 0;
+                const scope = nock(host)
+                    .get('/fixtures/10_cyclic_includes/external/self.txt')
+                    .reply(() => {
+                        requestCount += 1;
+
+                        return [200, '||external-self.com^\n!#include self.txt', {
+                            'Content-Type': 'text/plain',
+                        }];
+                    });
+
+                const error = await FiltersDownloader.download(url).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message.startsWith('Cyclic include detected')).toBe(true);
+                expect(scope.isDone()).toBe(true);
+                expect(requestCount).toBe(1);
             });
 
             it('rejects a mutual include', async () => {

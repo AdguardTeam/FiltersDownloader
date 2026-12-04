@@ -398,48 +398,17 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     );
 
     /**
-     * Returns the URL that the download path reads for a filter source.
+     * Returns the canonical form of a filter source URL.
      *
-     * An absolute URL is complete. A relative path is joined to the origin with
-     * the same separator that the local loader uses, and a URL origin gets the
-     * forward slash that the external loader uses. The result is the canonical
-     * key of the include path, so a relative target, a root-absolute target,
-     * and an absolute target of the same file produce the same key.
+     * Include keys are normalized by the URL parser, so every URL that the
+     * include path holds must use the same form. Otherwise a non-canonical
+     * source URL, for example one with an explicit default port or an uppercase
+     * host, starts one repeated download before the cycle is detected. A local
+     * path is returned as is.
      *
-     * @param url Filter file URL or include path.
-     * @param filterOrigin Directory of the file that contains the directive.
+     * @param url Filter URL or local path.
      *
      * @returns Canonical URL of the filter source.
-     */
-    const getFilterSourceUrl = (url: string, filterOrigin?: string): string => {
-        if (typeof filterOrigin !== 'string' || filterOrigin === '') {
-            return url;
-        }
-
-        if (ABSOLUTE_URL_REGEXP.test(url)) {
-            return url;
-        }
-
-        if (ABSOLUTE_URL_REGEXP.test(filterOrigin)) {
-            const separator = filterOrigin.endsWith('/') ? '' : '/';
-
-            return `${filterOrigin}${separator}${url.replace(/^[\\/]+/, '')}`;
-        }
-
-        return `${filterOrigin}${getOriginPathSeparator(filterOrigin)}${url}`;
-    };
-
-    /**
-     * Returns the canonical form of a root filter URL for the include path.
-     *
-     * Include keys are normalized by the URL parser, so the root URL must use
-     * the same form. Otherwise a non-canonical root URL, for example one with
-     * an explicit default port or an uppercase host, starts one repeated
-     * download before the cycle is detected. A local path is returned as is.
-     *
-     * @param url Root filter URL or local path.
-     *
-     * @returns Canonical URL for the include path.
      */
     const getCanonicalFilterUrl = (url: string): string => {
         if (!REGEXP_EXTERNAL_ABSOLUTE_URL.test(url)) {
@@ -461,6 +430,38 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         } catch {
             return url;
         }
+    };
+
+    /**
+     * Returns the URL that the download path reads for a filter source.
+     *
+     * An absolute URL is canonicalized. A relative path is joined to the origin
+     * with the same separator that the local loader uses, and a URL origin gets
+     * the forward slash that the external loader uses. The result is the
+     * canonical key of the include path, so a relative target, a root-absolute
+     * target, and an absolute target of the same file produce the same key.
+     *
+     * @param url Filter file URL or include path.
+     * @param filterOrigin Directory of the file that contains the directive.
+     *
+     * @returns Canonical URL of the filter source.
+     */
+    const getFilterSourceUrl = (url: string, filterOrigin?: string): string => {
+        if (typeof filterOrigin !== 'string' || filterOrigin === '') {
+            return url;
+        }
+
+        if (ABSOLUTE_URL_REGEXP.test(url)) {
+            return getCanonicalFilterUrl(url);
+        }
+
+        if (ABSOLUTE_URL_REGEXP.test(filterOrigin)) {
+            const separator = filterOrigin.endsWith('/') ? '' : '/';
+
+            return getCanonicalFilterUrl(`${filterOrigin}${separator}${url.replace(/^[\\/]+/, '')}`);
+        }
+
+        return `${filterOrigin}${getOriginPathSeparator(filterOrigin)}${url}`;
     };
 
     /**
