@@ -1141,6 +1141,165 @@ describe('FiltersDownloader', () => {
             expect(getErrorChainText(error)).not.toContain('user:pass');
             expect(scope.isDone()).toBe(true);
         });
+
+        describe('scheme-less userinfo target', () => {
+            const username = 'adg-user';
+            const password = 'S3cretPwd';
+            const userinfoTarget = `${username}:${password}@example.org/filter.txt`;
+
+            it('rejects a target from a URL origin without a request', async () => {
+                const scope = nock(host)
+                    .get(`${parentDirectory}/${userinfoTarget}`)
+                    .reply(200, '||included.com^');
+
+                const error = await FiltersDownloader.resolveIncludes(
+                    [`!#include ${userinfoTarget}`],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Invalid !#include target');
+                expect((error as Error).message).toContain('!#include example.org/filter.txt');
+                expect(getErrorChainText(error)).not.toContain(username);
+                expect(getErrorChainText(error)).not.toContain(password);
+                expect(scope.isDone()).toBe(false);
+            });
+
+            it('rejects a target from a local origin before it reads a file', async () => {
+                const error = await FiltersDownloader.resolveIncludes(
+                    [`!#include ${userinfoTarget}`],
+                    path.resolve(__dirname, './resources'),
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Invalid !#include target');
+                expect(getErrorChainText(error)).not.toContain(username);
+                expect(getErrorChainText(error)).not.toContain(password);
+                expect(getErrorChainText(error)).not.toContain('ENOENT');
+            });
+
+            it('rejects a target with no origin', async () => {
+                const error = await FiltersDownloader.resolveIncludes(
+                    [`!#include ${userinfoTarget}`],
+                    undefined,
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Invalid !#include target');
+                expect(getErrorChainText(error)).not.toContain(username);
+                expect(getErrorChainText(error)).not.toContain(password);
+            });
+
+            it('rejects a target with backslash separators from a URL origin', async () => {
+                const target = 'adg_user:pass@example.org\\filter.txt';
+                const scope = nock(host)
+                    .get(`${parentDirectory}/${target.replace(/\\/g, '/')}`)
+                    .reply(200, '||included.com^');
+
+                const error = await FiltersDownloader.resolveIncludes(
+                    [`!#include ${target}`],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Invalid !#include target');
+                expect(getErrorChainText(error)).not.toContain('adg_user:pass');
+                expect(scope.isDone()).toBe(false);
+            });
+
+            it('keeps userinfo in a later path segment as a path', async () => {
+                const target = `sub/${userinfoTarget}`;
+                const scope = nock(host)
+                    .get(`${parentDirectory}/${target}`)
+                    .reply(404);
+
+                const error = await FiltersDownloader.resolveIncludes(
+                    [`!#include ${target}`],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Failed to resolve the include directive');
+                expect((error as Error).message).not.toContain('Invalid !#include target');
+                expect(getErrorChainText(error)).not.toContain(username);
+                expect(getErrorChainText(error)).not.toContain(password);
+                expect(scope.isDone()).toBe(true);
+            });
+
+            it('keeps an at sign without a userinfo colon as a path', async () => {
+                const scope = nock(host)
+                    .get(`${parentDirectory}/file@2x.txt`)
+                    .reply(200, '||included.com^', { 'Content-Type': 'text/plain' });
+
+                const filter = await FiltersDownloader.resolveIncludes(
+                    ['!#include file@2x.txt'],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                );
+
+                expect(filter).toEqual(['||included.com^']);
+                expect(scope.isDone()).toBe(true);
+            });
+
+            it('resolves a target whose query contains a userinfo shape', async () => {
+                const target = 'inclusion.txt?ts=2024-01-01T10:00:00Z&contact=admin@example.org';
+                const scope = nock(host)
+                    .get(`${parentDirectory}/${target}`)
+                    .reply(200, '||included.com^', { 'Content-Type': 'text/plain' });
+
+                const filter = await FiltersDownloader.resolveIncludes(
+                    [`!#include ${target}`],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                );
+
+                expect(filter).toEqual(['||included.com^']);
+                expect(scope.isDone()).toBe(true);
+            });
+
+            it('resolves a target whose fragment contains a userinfo shape', async () => {
+                const scope = nock(host)
+                    .get(`${parentDirectory}/inclusion.txt`)
+                    .reply(200, '||included.com^', { 'Content-Type': 'text/plain' });
+
+                const filter = await FiltersDownloader.resolveIncludes(
+                    ['!#include inclusion.txt#user:pass@example.org'],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                );
+
+                expect(filter).toEqual(['||included.com^']);
+                expect(scope.isDone()).toBe(true);
+            });
+
+            it('keeps a Windows path target with an at sign for a URL origin', async () => {
+                const filter = await FiltersDownloader.resolveIncludes(
+                    ['!#include C:\\filters\\file@2x.txt'],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                );
+
+                expect(filter).toEqual([]);
+            });
+
+            it('rejects a drive-relative userinfo target and redacts it', async () => {
+                const error = await FiltersDownloader.resolveIncludes(
+                    ['!#include C:file@2x.txt'],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Invalid !#include target');
+                expect((error as Error).message).toContain('!#include 2x.txt');
+                expect(getErrorChainText(error)).not.toContain('file@2x');
+            });
+        });
     });
 
     describe('downloadWithRaw', () => {
@@ -1879,6 +2038,19 @@ last.com`,
                 const list = await FiltersDownloader.download('C:\\filters\\rules.txt');
 
                 expect(list).toEqual(['example.com', 'include.com']);
+            });
+
+            it('keeps an absolute drive path target with an at sign as a path for a local origin', async () => {
+                const error = await FiltersDownloader.resolveIncludes(
+                    ['!#include C:\\filters\\file@2x.txt'],
+                    'C:\\filters',
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Failed to resolve the include directive');
+                expect((error as Error).message).not.toContain('Invalid !#include target');
+                expect((error as Error).message).toContain('ENOENT');
             });
 
             it('resolves a relative include in a subdirectory from a backslash path', async () => {

@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is 22.23.5, the Node.js version the CI image runs.
 - `!#include` directives are now fetched one at a time, so a filter with many
   includes resolves more slowly.
+- **Breaking:** A filter with a scheme-less `!#include` target whose first path
+  segment has the `userinfo@host` shape now fails instead of resolving, for
+  example `!#include user:pass@example.org/filter.txt` or
+  `!#include C:file@2x.txt`. A target that a URL origin used to drop now fails
+  too. The error hides the credentials.
 
 ### Deprecated
 

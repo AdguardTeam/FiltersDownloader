@@ -22,6 +22,7 @@ import {
     ABSOLUTE_URL_REGEXP,
     parseUrlCredentials,
     serializeUrlWithExplicitPort,
+    startsWithUserinfo,
     stripKnownUrlCredentials,
     stripUrlCredentials,
 } from './common/url';
@@ -243,6 +244,39 @@ interface IFiltersDownloader {
     resolveIncludes: (rules: string[], filterOrigin?: string, expressions?: DefinedExpressions) => Promise<string[]>;
     getFilterUrlOrigin: (url: string) => string;
 }
+
+/**
+ * Checks whether a scheme-less include target starts with a userinfo
+ * component, for example `user:pass@example.org`.
+ *
+ * An absolute URL is a valid target and keeps its userinfo. The query and the
+ * fragment are not part of the path, so their colons and at signs are ignored.
+ * Both `/` and `\` separate path segments here. Only the first non-empty path
+ * segment is checked, so a colon in a later segment, for example
+ * `sub/file:name@2x.txt`, stays a path. Inside that segment a colon must come
+ * before the first at sign. A drive-absolute path such as
+ * `C:\filters\include.txt` stays a path, because its first segment is the
+ * drive prefix and has no at sign. The check uses the same function as the
+ * credential redaction, so the rejection and the redaction cannot drift apart.
+ *
+ * @param target Include target.
+ *
+ * @returns `true` if the target starts with a scheme-less userinfo component.
+ */
+const isSchemalessUserinfoTarget = (target: string): boolean => {
+    if (ABSOLUTE_URL_REGEXP.test(target)) {
+        return false;
+    }
+
+    const path = target.replace(/[?#].*$/, '').replace(/\\/g, '/');
+    const firstSegment = path.split('/').find((segment) => segment !== '');
+
+    if (firstSegment === undefined) {
+        return false;
+    }
+
+    return startsWithUserinfo(firstSegment);
+};
 
 const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFiltersDownloader => {
     const CONDITION_IF_DIRECTIVE_START = '!#if';
@@ -799,6 +833,20 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
     ): Promise<string[]> => {
         const includeTarget = line.substring(INCLUDE_DIRECTIVE.length).trim();
         let url = includeTarget;
+
+        // A scheme-less target whose first path segment has the `userinfo@host`
+        // shape can never be a valid same-origin include. Reject it before path
+        // resolution, so the library does not read a file or make a request for
+        // it. The error names the directive, and the logger redacts the
+        // credentials from the directive and the context.
+        if (isSchemalessUserinfoTarget(url)) {
+            throwError(
+                'Invalid !#include target: a scheme-less target cannot contain userinfo',
+                line,
+                context,
+                filterOrigin,
+            );
+        }
 
         // A relative path and an absolute `file:` URL follow the same
         // containment rule. A `file:` target cannot go through `validateUrl()`:

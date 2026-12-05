@@ -946,11 +946,14 @@ const SCHEME_WITH_SLASHES_REGEXP = /^[a-z][a-z0-9+.-]+:[\\/]/i;
  * as a username when a scheme is present, so the scheme-less pass must not try
  * such a value.
  *
+ * The include target guard uses the same check, so the rejection and the
+ * credential redaction cannot drift apart.
+ *
  * @param value Value that is parsed with a placeholder scheme.
  *
  * @returns `true` if a colon precedes an at sign.
  */
-const startsWithUserinfo = (value: string): boolean => {
+export const startsWithUserinfo = (value: string): boolean => {
     const colonIndex = value.indexOf(':');
     const atSignIndex = value.indexOf('@');
 

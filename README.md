@@ -144,6 +144,9 @@ the full list of recognized constants.
 !
 ! Invalid (different origin — rejected):
 !#include https://example.com/path/includedfile.txt
+!
+! Invalid (scheme-less userinfo — rejected):
+!#include user:pass@example.org/path/includedfile.txt
 ```
 
 `!#include` fetches the referenced file and splices its rules into the output at
@@ -170,6 +173,18 @@ source, the library ignores an absolute `file:` target and does not request it.
 An absolute URL from the same origin is allowed from any directory. An absolute
 URL from a different origin is rejected, except for a `file:` target, which the
 library ignores as described above.
+
+A scheme-less target whose first path segment has the `userinfo@host` shape,
+for example `user:pass@example.org/filter.txt`, is invalid. The library rejects
+it with an error before it reads a file or makes a request. The error hides the
+username and the password. The query and the fragment are not part of the path,
+so a colon and an at sign in them are ignored. Both `/` and `\` separate path
+segments here. A colon in a later path segment is not userinfo, so
+`sub/file:name@2x.txt` stays a path. An at sign without a userinfo colon also
+stays a path, for example `file@2x.txt`. An absolute Windows path stays a path,
+for example `C:\filters\include.txt`, and the same target is ignored for a URL
+origin. A drive-relative path such as `C:file@2x.txt` is rejected because it
+has the userinfo shape.
 
 `!#include` directives are fetched one at a time in filter order. If an include
 fails, the library rejects and does not fetch the includes after it.
