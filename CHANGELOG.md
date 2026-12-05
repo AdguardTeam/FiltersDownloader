@@ -110,6 +110,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An include no longer keeps `! Diff-Path:` lines from its leading header
   block, including consecutive lines and lines after a user-agent line such as
   `[Adblock Plus 2.0]`.
+- A cyclic `!#include`, where a filter includes itself directly or through
+  another file, now rejects with `Cyclic include detected`.
+- `downloadWithRaw()` now resolves `!#if` conditions and `!#include` directives
+  when a patch update fails or returns an unchanged filter, so the `filter`
+  field contains the compiled rules on these paths.
 
 ### Security
 

@@ -1,0 +1,6 @@
+d2 3
+a4 5
+! Version: v1.0.1
+! Diff-Path: patches/v1.0.1-s-1702460925-5.patch
+||example.net^
+!#include filter.txt

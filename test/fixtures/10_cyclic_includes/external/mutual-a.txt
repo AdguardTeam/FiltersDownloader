@@ -1,0 +1,2 @@
+||external-a.com^
+!#include mutual-b.txt

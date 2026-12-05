@@ -1,0 +1,2 @@
+||external-right.com^
+!#include shared.txt
