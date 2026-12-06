@@ -20,6 +20,7 @@ works in both Node.js and browser environments.
     - [Preprocessor directives](#preprocessor-directives)
     - [Checksums](#checksums)
     - [Differential updates](#differential-updates)
+- [Logging](#logging)
 - [API Reference](#api-reference)
     - [`download()`](#downloadurl-definedexpressions-options)
     - [`downloadWithRaw()`](#downloadwithrawurl-options)
@@ -211,6 +212,31 @@ applies to a value without a scheme, for example an `!#include` target such as
 `user:pass@example.org/include.txt` or a local path that contains such a value,
 so the credentials do not appear in an `!#include` or local file error.
 
+## Logging
+
+The library is silent by default. It writes nothing to the console and never
+falls back to `console`. Pass a `logger` to receive messages:
+
+```ts
+import type { FiltersDownloaderLogger } from '@adguard/filters-downloader';
+
+const logger: FiltersDownloaderLogger = {
+    debug: (message) => myLogger.debug(message),
+    info: (message) => myLogger.info(message),
+    warn: (message) => myLogger.warn(message),
+    error: (message) => myLogger.error(message),
+};
+
+await FiltersDownloader.downloadWithRaw(url, { rawFilter, logger });
+```
+
+All four methods are optional. A missing method drops the message. The
+library redacts the userinfo component of every URL in a message. The
+`FiltersDownloaderLogger` type is exported from both entry points.
+
+The `verbose` option is deprecated. The library ignores it and writes
+nothing to the console. Use the `logger` option instead.
+
 ## API Reference
 
 All methods are on the `FiltersDownloader` object. The package also exports
@@ -230,11 +256,12 @@ const rules: string[] = await FiltersDownloader.download(
 
 **Options** (`LegacyDownloadOptions`):
 
-| Option                   | Type      | Default | Description                            |
-| ------------------------ | --------- | ------- | -------------------------------------- |
-| `validateChecksum`       | `boolean` | `false` | Verify the embedded MD5 checksum       |
-| `validateChecksumStrict` | `boolean` | `false` | Error if no checksum is present        |
-| `allowEmptyResponse`     | `boolean` | `false` | Allow downloading an empty filter file |
+| Option                   | Type                      | Default     | Description                                       |
+| ------------------------ | ------------------------- | ----------- | ------------------------------------------------- |
+| `validateChecksum`       | `boolean`                 | `false`     | Verify the embedded MD5 checksum                  |
+| `validateChecksumStrict` | `boolean`                 | `false`     | Error if no checksum is present                   |
+| `allowEmptyResponse`     | `boolean`                 | `false`     | Allow downloading an empty filter file            |
+| `logger`                 | `FiltersDownloaderLogger` | `undefined` | Consumer logger; the library is silent without it |
 
 By default an empty top-level response throws `'Response is empty'`. Included
 files may be empty regardless of this option.
@@ -285,15 +312,16 @@ const { filter: updated, rawFilter: newRaw, isPatchUpdateFailed } =
 
 **Options** (`DownloadWithRawOptions`):
 
-| Option                   | Type                  | Default     | Description                                     |
-| ------------------------ | --------------------- | ----------- | ----------------------------------------------- |
-| `force`                  | `boolean`             | `false`     | Skip patch attempt and force a full re-download |
-| `rawFilter`              | `string`              | `undefined` | Previously stored raw filter to diff against    |
-| `definedExpressions`     | `DefinedExpressions`  | `undefined` | Condition constants for directive resolution    |
-| `validateChecksum`       | `boolean`             | `false`     | Verify the embedded MD5 checksum                |
-| `validateChecksumStrict` | `boolean`             | `false`     | Error if no checksum is present                 |
-| `allowEmptyResponse`     | `boolean`             | `false`     | Allow an empty filter response                  |
-| `verbose`                | `boolean`             | `false`     | Enable detailed logging for troubleshooting     |
+| Option                   | Type                      | Default     | Description                                       |
+| ------------------------ | ------------------------- | ----------- | ------------------------------------------------- |
+| `force`                  | `boolean`                 | `false`     | Skip patch attempt and force a full re-download   |
+| `rawFilter`              | `string`                  | `undefined` | Previously stored raw filter to diff against      |
+| `definedExpressions`     | `DefinedExpressions`      | `undefined` | Condition constants for directive resolution      |
+| `validateChecksum`       | `boolean`                 | `false`     | Verify the embedded MD5 checksum                  |
+| `validateChecksumStrict` | `boolean`                 | `false`     | Error if no checksum is present                   |
+| `allowEmptyResponse`     | `boolean`                 | `false`     | Allow an empty filter response                    |
+| `logger`                 | `FiltersDownloaderLogger` | `undefined` | Consumer logger; the library is silent without it |
+| `verbose`                | `boolean`                 | `false`     | Deprecated and ignored; use `logger` instead      |
 
 ---
 

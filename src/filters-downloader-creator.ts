@@ -17,6 +17,7 @@
 
 import { DiffUpdater, UnacceptableResponseError } from '@adguard/diff-builder/diff-updater';
 import { isValidChecksum } from './checksum';
+import { createLogger } from './helpers/create-logger';
 import { throwError, getContext } from './helpers/logger';
 import {
     ABSOLUTE_URL_REGEXP,
@@ -82,12 +83,46 @@ interface DownloadOptions {
 }
 
 /**
+ * Logger that a consumer passes to control where the library writes its
+ * messages. Every method is optional, so a consumer can pass a partial logger.
+ * A missing method drops the message. When no logger is passed, the library
+ * writes nothing.
+ */
+interface FiltersDownloaderLogger {
+    /**
+     * Logs an error message.
+     */
+    error?: (message: string) => void;
+
+    /**
+     * Logs a warning message.
+     */
+    warn?: (message: string) => void;
+
+    /**
+     * Logs an informational message.
+     */
+    info?: (message: string) => void;
+
+    /**
+     * Logs a debug message.
+     */
+    debug?: (message: string) => void;
+}
+
+/**
  * These options were added separately to the download method to support backward compatibility.
  */
 interface LegacyDownloadOptions {
     validateChecksum?: boolean,
     validateChecksumStrict?: boolean
     allowEmptyResponse?: boolean,
+
+    /**
+     * Logger that receives the messages of the library. By default, the
+     * library writes nothing.
+     */
+    logger?: FiltersDownloaderLogger,
 }
 
 /**
@@ -111,9 +146,18 @@ interface DownloadWithRawOptions {
     definedExpressions?: DefinedExpressions,
 
     /**
+     * Logger that receives the messages of the library. Every method is
+     * optional, so a partial logger is valid. By default, the library writes
+     * nothing.
+     */
+    logger?: FiltersDownloaderLogger,
+
+    /**
      * A boolean option for controlling the verbosity of logs. If true, it will log more detailed information during the
      * download process.
      * It is disabled (set to false) by default, but could be useful for troubleshooting and debugging.
+     *
+     * @deprecated Use the `logger` option instead — the library no longer writes to the console.
      */
     verbose?: boolean
 
@@ -1417,8 +1461,10 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
      * - DiffUpdater.applyPatch() fails and the thrown error is not {@link UnacceptableResponseError}.
      */
     const downloadWithRaw: DownloadWithRawInterface = async (url, options) => {
-        options.verbose ??= false;
         options.force ??= false;
+
+        const logger = createLogger(options.logger);
+        const sanitizedUrl = stripKnownUrlCredentials(url);
 
         let filterUrlOrigin;
         if (url && REGEXP_EXTERNAL_ABSOLUTE_URL.test(url)) {
@@ -1443,10 +1489,14 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             rawFilter = await DiffUpdater.applyPatch({
                 filterUrl: url,
                 filterContent: options.rawFilter,
-                verbose: options.verbose,
+                // The library emits its own messages through the consumer
+                // logger, so diff-builder must not write to the console.
+                verbose: false,
             });
         } catch (e) {
             if (e instanceof UnacceptableResponseError) {
+                logger.debug(`Patch update failed for '${sanitizedUrl}', downloading the full filter`);
+
                 const filter = await resolveConditionsAndIncludes(
                     options.rawFilter,
                     options,
@@ -1468,6 +1518,10 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
 
         // applyPatch returns null if there is no Diff-Path in the filter metadata
         if (rawFilter === null) {
+            logger.debug(
+                `The filter has no '! Diff-Path:' directive, downloading the full filter for '${sanitizedUrl}'`,
+            );
+
             const downloadResult = await downloadAndProcess(url, options);
             return downloadResult;
         }
@@ -1483,6 +1537,8 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
 
         // if nothing changed, then return the resolved result
         if (rawFilter === options.rawFilter) {
+            logger.debug(`Update is not available for '${sanitizedUrl}'`);
+
             const filter = await resolveConditionsAndIncludes(
                 options.rawFilter,
                 options,
@@ -1525,4 +1581,5 @@ export {
     IFiltersDownloader,
     DefinedExpressions,
     FiltersDownloaderCreator,
+    FiltersDownloaderLogger,
 };

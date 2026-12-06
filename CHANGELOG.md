@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The `logger` option of `download()` and `downloadWithRaw()` accepts a
+  consumer logger with optional `error`, `warn`, `info`, and `debug` methods.
+  The library is silent when no logger is passed. The
+  `FiltersDownloaderLogger` type is exported from the package root and the
+  browser entry point.
 - `redactErrorCredentials` and `resolveIncludePath` are exported from the
   package root and the browser entry point. The `KnownUrlReplacement` type is
   exported too. `redactErrorCredentials` accepts an optional `knownUrl`
@@ -36,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   too. The error hides the credentials.
 
 ### Deprecated
+
+- The `verbose` option of `downloadWithRaw()` is deprecated and ignored. Use
+  the `logger` option instead. The library no longer writes to the console.
 
 ### Removed
 

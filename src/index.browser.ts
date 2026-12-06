@@ -9,6 +9,7 @@ import {
     DefinedExpressions,
     FiltersDownloaderCreator,
     type DownloadResult,
+    type FiltersDownloaderLogger,
 } from './filters-downloader-creator';
 import {
     getLocalFile,
@@ -29,6 +30,7 @@ export {
     stripUrlCredentials,
     type DownloadResult,
     type IFiltersDownloader,
+    type FiltersDownloaderLogger,
     DefinedExpressions,
     type KnownUrlReplacement,
 };
