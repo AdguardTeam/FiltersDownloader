@@ -232,7 +232,7 @@ src/                              # Library source code
   node/                           # Node.js download wrapper (fetch + fs)
   browser/                        # Browser download wrapper (fetch + XHR fallback)
   common/                         # Shared utilities
-  helpers/                        # Error reporting with context
+  helpers/                        # Error reporting with context and the consumer logger factory
 test/                             # Vitest test suite
   server/                         # Express integration test server
   fixtures/                       # Test fixture filter files and patches

@@ -153,9 +153,8 @@ interface DownloadWithRawOptions {
     logger?: FiltersDownloaderLogger,
 
     /**
-     * A boolean option for controlling the verbosity of logs. If true, it will log more detailed information during the
-     * download process.
-     * It is disabled (set to false) by default, but could be useful for troubleshooting and debugging.
+     * Deprecated no-op kept for backward compatibility. The library writes
+     * nothing to the console.
      *
      * @deprecated Use the `logger` option instead — the library no longer writes to the console.
      */
@@ -1344,6 +1343,8 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
         definedExpressions?: DefinedExpressions,
         options?: LegacyDownloadOptions,
     ): Promise<string[]> => {
+        const logger = createLogger(options?.logger);
+
         let filterUrlOrigin;
         if (url && REGEXP_EXTERNAL_ABSOLUTE_URL.test(url)) {
             filterUrlOrigin = getFilterUrlOrigin(url);
@@ -1366,6 +1367,7 @@ const FiltersDownloaderCreator = (FileDownloadWrapper: IFileDownloader): IFilter
             && result.filter.join().trim() === ''
             && !options?.allowEmptyResponse
         ) {
+            logger.error(`Response is empty for '${stripKnownUrlCredentials(url)}'`);
             throw new Error('Response is empty');
         }
 

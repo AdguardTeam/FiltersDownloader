@@ -11,16 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The `logger` option of `download()` and `downloadWithRaw()` accepts a
   consumer logger with optional `error`, `warn`, `info`, and `debug` methods.
-  The library is silent when no logger is passed. The
-  `FiltersDownloaderLogger` type is exported from the package root and the
+  The library is silent when no logger is passed.
+- The `FiltersDownloaderLogger` type is exported from the package root and the
   browser entry point.
 
 ### Changed
 
 ### Deprecated
 
-- The `verbose` option of `downloadWithRaw()` is deprecated and ignored. Use
-  the `logger` option instead. The library no longer writes to the console.
+- The `verbose` option of `downloadWithRaw()` is ignored. Use the `logger`
+  option instead.
 
 ### Removed
 

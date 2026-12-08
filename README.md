@@ -234,6 +234,9 @@ All four methods are optional. A missing method drops the message. The
 library redacts the userinfo component of every URL in a message. The
 `FiltersDownloaderLogger` type is exported from both entry points.
 
+`download()` reports an empty top-level response through `error`.
+`downloadWithRaw()` reports patch fallbacks through `debug`.
+
 The `verbose` option is deprecated. The library ignores it and writes
 nothing to the console. Use the `logger` option instead.
 

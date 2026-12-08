@@ -58,8 +58,11 @@ describe('logger option', () => {
 
     it('writes nothing to the console when no logger is passed', async () => {
         const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        const consoleInfo = vi.spyOn(console, 'info').mockImplementation(() => undefined);
         const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const consoleDebug = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
+        const consoleTrace = vi.spyOn(console, 'trace').mockImplementation(() => undefined);
         mockUnchangedPatch(FILTER_PATH);
         mockIncludedFile();
 
@@ -69,14 +72,20 @@ describe('logger option', () => {
 
         expect(result.rawFilter).toBe(RAW_FILTER);
         expect(consoleLog).not.toHaveBeenCalled();
+        expect(consoleInfo).not.toHaveBeenCalled();
         expect(consoleWarn).not.toHaveBeenCalled();
         expect(consoleError).not.toHaveBeenCalled();
+        expect(consoleDebug).not.toHaveBeenCalled();
+        expect(consoleTrace).not.toHaveBeenCalled();
     });
 
     it('writes nothing to the console when verbose is true', async () => {
         const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        const consoleInfo = vi.spyOn(console, 'info').mockImplementation(() => undefined);
         const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const consoleDebug = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
+        const consoleTrace = vi.spyOn(console, 'trace').mockImplementation(() => undefined);
         mockUnchangedPatch(FILTER_PATH);
         mockIncludedFile();
 
@@ -87,8 +96,11 @@ describe('logger option', () => {
 
         expect(result.rawFilter).toBe(RAW_FILTER);
         expect(consoleLog).not.toHaveBeenCalled();
+        expect(consoleInfo).not.toHaveBeenCalled();
         expect(consoleWarn).not.toHaveBeenCalled();
         expect(consoleError).not.toHaveBeenCalled();
+        expect(consoleDebug).not.toHaveBeenCalled();
+        expect(consoleTrace).not.toHaveBeenCalled();
     });
 
     it('passes the unchanged update message to logger.debug', async () => {
@@ -104,6 +116,73 @@ describe('logger option', () => {
         expect(debug).toHaveBeenCalledWith(
             `Update is not available for '${HOST}${FILTER_PATH}'`,
         );
+    });
+
+    it('passes the patch failure message to logger.debug', async () => {
+        const debug = vi.fn();
+        const filterUrl = `${HOST}${FILTER_PATH}`;
+        nock(HOST)
+            .get('/fixtures/patch-unchanged/patches/v1.0.1-s-1702460925-5.patch')
+            .reply(500);
+
+        const result = await FiltersDownloader.downloadWithRaw(filterUrl, {
+            rawFilter: [
+                '! Diff-Path: patches/v1.0.1-s-1702460925-5.patch',
+                '||example.org^',
+            ].join('\n'),
+            logger: { debug },
+        });
+
+        expect(result.isPatchUpdateFailed).toBe(true);
+        expect(debug).toHaveBeenCalledWith(
+            `Patch update failed for '${filterUrl}', downloading the full filter`,
+        );
+    });
+
+    it('passes the missing Diff-Path message to logger.debug', async () => {
+        const debug = vi.fn();
+        const filterUrl = `${HOST}${FILTER_PATH}`;
+        nock(HOST)
+            .get(FILTER_PATH)
+            .reply(200, '||example.org^', { 'Content-Type': 'text/plain' });
+
+        await FiltersDownloader.downloadWithRaw(filterUrl, {
+            rawFilter: '||example.org^',
+            logger: { debug },
+        });
+
+        expect(debug).toHaveBeenCalledWith(
+            `The filter has no '! Diff-Path:' directive, downloading the full filter for '${filterUrl}'`,
+        );
+    });
+
+    it('passes the empty response error to logger.error from download()', async () => {
+        const error = vi.fn();
+        const filterUrl = `${HOST}${FILTER_PATH}`;
+        nock(HOST)
+            .get(FILTER_PATH)
+            .reply(200, '', { 'Content-Type': 'text/plain' });
+
+        await expect(FiltersDownloader.download(filterUrl, undefined, {
+            logger: { error },
+        })).rejects.toThrow('Response is empty');
+
+        expect(error).toHaveBeenCalledWith(`Response is empty for '${filterUrl}'`);
+    });
+
+    it('ignores an exception from a consumer logger method', async () => {
+        const debug = vi.fn((): void => {
+            throw new Error('sink is down');
+        });
+        mockUnchangedPatch(FILTER_PATH);
+        mockIncludedFile();
+
+        await expect(FiltersDownloader.downloadWithRaw(`${HOST}${FILTER_PATH}`, {
+            rawFilter: RAW_FILTER,
+            logger: { debug },
+        })).resolves.toBeDefined();
+
+        expect(debug).toHaveBeenCalled();
     });
 
     it('accepts a partial logger without throwing', async () => {

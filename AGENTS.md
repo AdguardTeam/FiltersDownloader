@@ -53,7 +53,7 @@ platform-agnostic core with injected platform-specific file download wrappers.
 │   ├── filters-downloader-creator.ts # Core logic: directive parsing, includes, conditions
 │   ├── checksum.ts                   # MD5 checksum calculation and validation
 │   ├── common/                       # Shared utilities
-│   ├── helpers/                      # Error reporting with context (logger)
+│   ├── helpers/                      # Error reporting with context and the consumer logger factory
 │   ├── node/                         # Node.js file-download wrapper (fetch + fs)
 │   └── browser/                      # Browser file-download wrapper (fetch + XHR fallback)
 ├── test/                             # Vitest test suite
