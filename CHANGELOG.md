@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A scheme-less `!#include` target whose username contains `@`, for example
+  `!#include user@example.com:secret@example.org/filter.txt`, now fails, and
+  the error hides the username and the password.
 - A relative `!#include` in a filter under an absolute POSIX directory whose
   name contains a backslash now loads the included file.
 - `getFilterUrlOrigin()` now returns the directory of a Windows path with

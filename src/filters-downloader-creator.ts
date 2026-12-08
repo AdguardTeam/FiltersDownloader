@@ -259,7 +259,8 @@ interface IFiltersDownloader {
  * Both `/` and `\` separate path segments here. Only the first non-empty path
  * segment is checked, so a colon in a later segment, for example
  * `sub/file:name@2x.txt`, stays a path. Inside that segment a colon must come
- * before the first at sign. A drive-absolute path such as
+ * before the last at sign, because a username can contain an at sign, as in
+ * `email@example.com:secret@example.org`. A drive-absolute path such as
  * `C:\filters\include.txt` stays a path, because its first segment is the
  * drive prefix and has no at sign. The check uses the same function as the
  * credential redaction, so the rejection and the redaction cannot drift apart.

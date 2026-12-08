@@ -5,6 +5,7 @@ import {
     redactErrorCredentials,
     redactUrlCredentials,
     serializeUrlWithExplicitPort,
+    startsWithUserinfo,
     stripKnownUrlCredentials,
     stripUrlCredentials,
 } from '../../src/common/url';
@@ -725,6 +726,11 @@ describe('stripUrlCredentials with isSchemaless', () => {
             expected: '',
         },
         {
+            name: 'a scheme-less username that contains an at sign',
+            value: 'email@example.com:secret@host/inc.txt',
+            expected: 'host/inc.txt',
+        },
+        {
             name: 'a digit-first password',
             value: 'admin:2024#Secret1@example.org/filter.txt',
             expected: 'example.org/filter.txt',
@@ -1127,6 +1133,38 @@ const REDACT_CASES = [
     },
 ];
 
+describe('startsWithUserinfo', () => {
+    it.each([
+        {
+            name: 'a username that contains an at sign',
+            value: 'email@example.com:secret@host/inc.txt',
+            expected: true,
+        },
+        {
+            name: 'a regular userinfo',
+            value: 'user:pass@example.org/filter.txt',
+            expected: true,
+        },
+        {
+            name: 'a local path with an at sign',
+            value: 'filters/user@example.txt',
+            expected: false,
+        },
+        {
+            name: 'a local path with a colon after the at sign',
+            value: 'user@example.com:file.txt',
+            expected: false,
+        },
+        {
+            name: 'a value without an at sign',
+            value: 'user:pass',
+            expected: false,
+        },
+    ])('returns $expected for $name', ({ value, expected }) => {
+        expect(startsWithUserinfo(value)).toBe(expected);
+    });
+});
+
 describe('stripKnownUrlCredentials', () => {
     it.each([
         {
@@ -1175,6 +1213,11 @@ describe('stripKnownUrlCredentials', () => {
             expected: 'C:\\filters\\example.org\\missing.txt',
         },
         {
+            name: 'a scheme-less username that contains an at sign',
+            value: 'email@example.com:secret@host/inc.txt',
+            expected: 'host/inc.txt',
+        },
+        {
             name: 'a url with a one-letter username',
             value: 'u:pass@example.org/missing.txt',
             expected: 'example.org/missing.txt',
@@ -1191,6 +1234,10 @@ describe('stripKnownUrlCredentials', () => {
         {
             name: 'a url with an at sign but no password separator',
             value: 'https://example.org/dir/user@file.txt',
+        },
+        {
+            name: 'a local path with an at sign and no userinfo colon',
+            value: 'filters/user@example.txt',
         },
         {
             name: 'a url with a password-looking value in the query',

@@ -940,22 +940,24 @@ const SCHEME_WITH_SLASHES_REGEXP = /^[a-z][a-z0-9+.-]+:[\\/]/i;
 /**
  * Checks that a value can start with a userinfo component.
  *
- * A userinfo component has a colon between the username and the password. A
- * scheme-less value can be a local path whose file name contains an at sign,
- * for example `filters/user@example.txt`. The URL parser removes that at sign
- * as a username when a scheme is present, so the scheme-less pass must not try
- * such a value.
+ * A userinfo component has a colon between the username and the password. The
+ * username can contain an at sign, as in
+ * `email@example.com:secret@example.org`, so the last at sign separates the
+ * userinfo from the host. A scheme-less value can be a local path whose file
+ * name contains an at sign, for example `filters/user@example.txt`. The URL
+ * parser removes that at sign as a username when a scheme is present, so the
+ * scheme-less pass must not try such a value.
  *
  * The include target guard uses the same check, so the rejection and the
  * credential redaction cannot drift apart.
  *
  * @param value Value that is parsed with a placeholder scheme.
  *
- * @returns `true` if a colon precedes an at sign.
+ * @returns `true` if a colon precedes the last at sign.
  */
 export const startsWithUserinfo = (value: string): boolean => {
     const colonIndex = value.indexOf(':');
-    const atSignIndex = value.indexOf('@');
+    const atSignIndex = value.lastIndexOf('@');
 
     return colonIndex !== -1 && atSignIndex !== -1 && colonIndex < atSignIndex;
 };
