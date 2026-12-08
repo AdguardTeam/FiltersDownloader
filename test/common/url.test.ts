@@ -1269,6 +1269,57 @@ describe('stripKnownUrlCredentials', () => {
         expect(result).toBe(expected);
         expect(elapsed).toBeLessThan(1000);
     }, 10000);
+
+    it('keeps a 20000-segment digit-first-looking path unchanged in linear time', () => {
+        const segments = 'a:1?/'.repeat(20000);
+        // The first `?` starts the query of the absolute URL, so the at sign
+        // there is outside the path and the value stays unchanged by design.
+        const value = `https://origin.example/${segments}user:pass@example.org`;
+        // The scheme-less form exercises the suffix scan: the only at sign is
+        // at the end, so no digit-first candidate can be accepted.
+        const schemeLessValue = `${segments}@`;
+
+        const startedAt = performance.now();
+        const result = stripKnownUrlCredentials(value);
+        const schemeLessResult = stripKnownUrlCredentials(schemeLessValue);
+        const elapsed = performance.now() - startedAt;
+
+        // The old scan rescanned the suffix for every digit-first-looking
+        // segment. The generous bound catches a regression without failing on
+        // a slow CI runner.
+        expect(result).toBe(value);
+        expect(schemeLessResult).toBe(schemeLessValue);
+        expect(elapsed).toBeLessThan(1000);
+    }, 10000);
+
+    it('keeps a 20000-segment at-sign path unchanged in linear time', () => {
+        const segments = 'a@b/'.repeat(20000);
+        const value = `https://origin.example/${segments}x.txt`;
+
+        const startedAt = performance.now();
+        const result = stripKnownUrlCredentials(value);
+        const elapsed = performance.now() - startedAt;
+
+        // A segment with an at sign but no colon cannot start a userinfo. The
+        // scan must not rescan the suffix for every at sign.
+        expect(result).toBe(value);
+        expect(elapsed).toBeLessThan(1000);
+    }, 10000);
+
+    it('redacts a 20000-segment path with many credentials in linear time', () => {
+        const segments = 'user:pass@example.org/'.repeat(20000);
+        const value = `https://origin.example/${segments}x.txt`;
+        const expected = `https://origin.example/${'example.org/'.repeat(20000)}x.txt`;
+
+        const startedAt = performance.now();
+        const result = stripKnownUrlCredentials(value);
+        const elapsed = performance.now() - startedAt;
+
+        // A host tail scan that walks the rest of the path for every
+        // credential is quadratic. The generous bound catches a regression.
+        expect(result).toBe(expected);
+        expect(elapsed).toBeLessThan(1000);
+    }, 10000);
 });
 
 describe('redactUrlCredentials', () => {

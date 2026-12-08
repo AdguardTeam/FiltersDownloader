@@ -511,6 +511,45 @@ const getUrlCandidate = (text: string, offset: number): string => {
 };
 
 /**
+ * Matches a character that ends a host tail: a URL delimiter, whitespace, or a
+ * quote.
+ */
+const HOST_TAIL_END_REGEXP = /[/\\?#\s<>'"]/g;
+
+/**
+ * Matches a URL delimiter that can follow a host.
+ */
+const HOST_TAIL_DELIMITER_REGEXP = /[/\\?#]/;
+
+/**
+ * Returns the host tail that starts at the given position in a text.
+ *
+ * The tail ends at the first URL delimiter, whitespace, or quote. A delimiter
+ * is kept, so a single-label host that is followed by a path, a query, or a
+ * fragment stays recognizable. The scan stops at the first delimiter, so it
+ * does not walk a long path for every userinfo candidate.
+ *
+ * @param text Text that contains a URL.
+ * @param offset Offset of the host in the text.
+ *
+ * @returns Host tail.
+ */
+const getHostTail = (text: string, offset: number): string => {
+    HOST_TAIL_END_REGEXP.lastIndex = offset;
+    const match = HOST_TAIL_END_REGEXP.exec(text);
+
+    if (match === null) {
+        return text.slice(offset);
+    }
+
+    const end = HOST_TAIL_DELIMITER_REGEXP.test(match[0])
+        ? match.index + 1
+        : match.index;
+
+    return text.slice(offset, end);
+};
+
+/**
  * Separator of a leak-safe digit-first userinfo.
  */
 interface DigitFirstSeparator {
@@ -672,7 +711,7 @@ const parseUrlCredentialsAt = (
             // `http://admin:#Secret1@localhost/f.txt`. The tail is read from
             // the text to recognize a single-label host with a path, query,
             // fragment, or at the end of the value.
-            const tail = getUrlCandidate(text, offset + broadMatch[0].length);
+            const tail = getHostTail(text, offset + broadMatch[0].length);
             const isMalformedUserinfo = isMalformedUserinfoForm(userinfo, tail);
 
             if (candidateParsedUrl === undefined) {
@@ -757,7 +796,7 @@ const parseUrlCredentialsAt = (
         };
     }
 
-    const tail = getUrlCandidate(text, end);
+    const tail = getHostTail(text, end);
 
     if (
         !isMalformedUserinfoForm(userinfo, tail)
@@ -974,13 +1013,6 @@ export const startsWithUserinfo = (value: string): boolean => {
 const WINDOWS_DRIVE_PREFIX_REGEXP = /^[a-zA-Z]:[\\/]/;
 
 /**
- * Matches a digit-first password marker in a path segment: a colon, digits,
- * and `?` or `#`. Such a password can contain a separator before its at sign,
- * for example `admin:2024#Se/cret@example.org`.
- */
-const DIGIT_FIRST_SEGMENT_REGEXP = /:\d+[?#]/;
-
-/**
  * Matches a character that starts the query or the fragment of a scheme-less
  * value.
  */
@@ -1102,9 +1134,11 @@ const stripSchemalessSuffixCredentials = (value: string): string => {
         return value;
     }
 
+    const lastAtSignIndex = value.lastIndexOf('@');
+    let firstAtSignIndex = value.indexOf('@');
     let offset = 0;
 
-    while (offset < value.length) {
+    while (offset <= lastAtSignIndex) {
         let segmentEnd = offset;
 
         while (segmentEnd < value.length && value[segmentEnd] !== '/' && value[segmentEnd] !== '\\') {
@@ -1112,8 +1146,26 @@ const stripSchemalessSuffixCredentials = (value: string): string => {
         }
 
         const segment = value.slice(offset, segmentEnd);
-        const isCandidate = startsWithUserinfo(segment)
-            || (DIGIT_FIRST_SEGMENT_REGEXP.test(segment) && value.indexOf('@', offset) !== -1);
+        let isCandidate = startsWithUserinfo(segment);
+
+        if (!isCandidate && DIGIT_FIRST_USERINFO_REGEXP.test(segment)) {
+            // A digit-first password can cross a separator before its at
+            // sign. Its tail must look like a host for the scheme-aware pass
+            // to accept the form, so a candidate whose tail cannot be a host
+            // is rejected before the expensive suffix parse. The first at
+            // sign is advanced in one pass, so the check does not rescan the
+            // suffix for every segment.
+            while (firstAtSignIndex !== -1 && firstAtSignIndex < offset) {
+                firstAtSignIndex = value.indexOf('@', firstAtSignIndex + 1);
+            }
+
+            if (firstAtSignIndex !== -1) {
+                isCandidate = isDigitFirstMalformedUserinfo(
+                    segment,
+                    getHostTail(value, firstAtSignIndex + 1),
+                );
+            }
+        }
 
         if (isCandidate) {
             const result = stripUserinfoAt(value, offset);
