@@ -14,6 +14,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The library is silent when no logger is passed. The
   `FiltersDownloaderLogger` type is exported from the package root and the
   browser entry point.
+
+### Changed
+
+### Deprecated
+
+- The `verbose` option of `downloadWithRaw()` is deprecated and ignored. Use
+  the `logger` option instead. The library no longer writes to the console.
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [4.0.0] - 2026-12-08
+
+## [4.0.0-beta.0] - 2026-12-07
+
+### Added
+
 - `redactErrorCredentials` and `resolveIncludePath` are exported from the
   package root and the browser entry point. The `KnownUrlReplacement` type is
   exported too. `redactErrorCredentials` accepts an optional `knownUrl`
@@ -39,13 +59,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   example `!#include user:pass@example.org/filter.txt` or
   `!#include C:file@2x.txt`. A target that a URL origin used to drop now fails
   too. The error hides the credentials.
-
-### Deprecated
-
-- The `verbose` option of `downloadWithRaw()` is deprecated and ignored. Use
-  the `logger` option instead. The library no longer writes to the console.
-
-### Removed
 
 ### Fixed
 
@@ -123,8 +136,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `downloadWithRaw()` now resolves `!#if` conditions and `!#include` directives
   when a patch update fails or returns an unchanged filter, so the `filter`
   field contains the compiled rules on these paths.
-
-### Security
 
 ## [3.1.1] - 2026-11-23
 
@@ -479,7 +490,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [@adguard/diff-builder]: https://github.com/AdguardTeam/DiffBuilder/blob/master/CHANGELOG.md
 
-[Unreleased]: https://github.com/AdguardTeam/FiltersDownloader/compare/v3.1.1...HEAD
+[Unreleased]: https://github.com/AdguardTeam/FiltersDownloader/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/AdguardTeam/FiltersDownloader/compare/v4.0.0-beta.0...v4.0.0
+[4.0.0-beta.0]: https://github.com/AdguardTeam/FiltersDownloader/compare/v3.1.1...v4.0.0-beta.0
 [3.1.1]: https://github.com/AdguardTeam/FiltersDownloader/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/AdguardTeam/FiltersDownloader/compare/v3.0.1...v3.1.0
 [3.0.1]: https://github.com/AdguardTeam/FiltersDownloader/compare/v3.0.0...v3.0.1
