@@ -1,5 +1,6 @@
 import {
     redactErrorCredentials,
+    stripKnownUrlCredentials,
     stripUrlCredentials,
     type KnownUrlReplacement,
 } from './common/url';
@@ -26,6 +27,7 @@ export {
     FiltersDownloader,
     redactErrorCredentials,
     resolveIncludePath,
+    stripKnownUrlCredentials,
     stripUrlCredentials,
     type DownloadResult,
     type IFiltersDownloader,

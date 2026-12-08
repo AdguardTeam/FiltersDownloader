@@ -28,6 +28,7 @@ works in both Node.js and browser environments.
     - [`resolveIncludes()`](#resolveincludesrules-filterorigin-definedexpressions)
     - [`getFilterUrlOrigin()`](#getfilterurloriginurl)
     - [`stripUrlCredentials()`](#stripurlcredentialsvalue-isschemaless)
+    - [`stripKnownUrlCredentials()`](#stripknownurlcredentialsvalue)
     - [`redactErrorCredentials()`](#redacterrorcredentialserror-knownurl)
     - [`resolveIncludePath()`](#resolveincludepathincludepath-filterorigin)
 - [Documentation](#documentation)
@@ -446,6 +447,47 @@ import { stripUrlCredentials } from '@adguard/filters-downloader/browser';
 ```
 
 > **Note:** Use the original URL for requests. The helper is for display only.
+
+---
+
+### `stripKnownUrlCredentials(value)`
+
+Removes the userinfo component from a URL or a path that the caller knows is a
+download source. Unlike `stripUrlCredentials()`, it scans the path of an
+absolute URL too, so it also removes credentials that the library resolved into
+a path, for example an `!#include` target or the `path` of a download error.
+
+```ts
+import { stripKnownUrlCredentials } from '@adguard/filters-downloader';
+
+stripKnownUrlCredentials('https://origin.example/dir/user:pass@example.net/missing.txt');
+// → 'https://origin.example/dir/example.net/missing.txt'
+
+stripKnownUrlCredentials('sub/user:pass@example.org/missing.txt');
+// → 'sub/example.org/missing.txt'
+```
+
+The last at sign of a path segment is the userinfo separator, so a Basic-auth
+username can contain an at sign. The function removes the userinfo from every
+path segment and from the authority. It accepts a scheme followed by one or
+more slashes or backslashes, including `https:/` and `https:\`. A
+`name:value@` segment in the query or the fragment stays unchanged.
+
+Use this function only for a value that is known to be a download source, for
+example a resolved `!#include` target or a URL that the library requested.
+Arbitrary rule text must stay unchanged, because a rule can contain a
+`name:value@` segment that is not a credential. For arbitrary text, use
+`stripUrlCredentials()`.
+
+`redactErrorCredentials()` uses this function for its `knownUrl` argument, so a
+consumer that sanitizes a resolved download source can use the exported
+function instead of keeping a local copy.
+
+The browser entry point exports the same function:
+
+```ts
+import { stripKnownUrlCredentials } from '@adguard/filters-downloader/browser';
+```
 
 ---
 

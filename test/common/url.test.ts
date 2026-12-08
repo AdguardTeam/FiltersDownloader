@@ -1179,6 +1179,61 @@ describe('stripKnownUrlCredentials', () => {
             value: 'u:pass@example.org/missing.txt',
             expected: 'example.org/missing.txt',
         },
+        {
+            name: 'a path segment whose username contains an at sign',
+            value: 'https://origin.example/dir/user@name:pass@example.net/missing.txt',
+            expected: 'https://origin.example/dir/example.net/missing.txt',
+        },
+        {
+            name: 'a scheme with one slash and credentials in the path',
+            value: 'https:/origin.example/dir/user:pass@example.org/missing.txt',
+            expected: 'https:/origin.example/dir/example.org/missing.txt',
+        },
+        {
+            name: 'a scheme with one slash and credentials in the authority',
+            value: 'https:/user:pass@example.org/filter.txt',
+            expected: 'https:/example.org/filter.txt',
+        },
+        {
+            name: 'a scheme with backslashes and credentials in the path',
+            value: 'https:\\origin.example\\dir\\user:pass@example.org\\missing.txt',
+            expected: 'https:\\origin.example\\dir\\example.org\\missing.txt',
+        },
+        {
+            name: 'a scheme with backslashes and credentials in the authority',
+            value: 'https:\\user:pass@example.org\\filter.txt',
+            expected: 'https:\\example.org\\filter.txt',
+        },
+        {
+            name: 'leading whitespace',
+            value: '  https://user:pass@example.org/filter.txt',
+            expected: '  https://example.org/filter.txt',
+        },
+        {
+            name: 'a leading tab',
+            value: '\thttps://user:pass@example.org/filter.txt',
+            expected: '\thttps://example.org/filter.txt',
+        },
+        {
+            name: 'multiple credentials in one path',
+            value: 'https://origin.example/dir/user:pass@example.org/sub/user2:pass2@example.net/x.txt',
+            expected: 'https://origin.example/dir/example.org/sub/example.net/x.txt',
+        },
+        {
+            name: 'multiple credentials in a scheme-less path',
+            value: 'sub/user:pass@example.org/dir/user2:pass2@example.net/x.txt',
+            expected: 'sub/example.org/dir/example.net/x.txt',
+        },
+        {
+            name: 'a backslash path segment with a userinfo',
+            value: 'https://origin.example/dir\\sub\\user:pass@example.org\\missing.txt',
+            expected: 'https://origin.example/dir\\sub\\example.org\\missing.txt',
+        },
+        {
+            name: 'a scheme-less path segment whose username contains an at sign',
+            value: 'sub/user@name:pass@example.org/missing.txt',
+            expected: 'sub/example.org/missing.txt',
+        },
     ])('redacts $name', ({ value, expected }) => {
         expect(stripKnownUrlCredentials(value)).toBe(expected);
     });
@@ -1199,6 +1254,21 @@ describe('stripKnownUrlCredentials', () => {
     ])('keeps $name unchanged', ({ value }) => {
         expect(stripKnownUrlCredentials(value)).toBe(value);
     });
+
+    it('redacts a 20000-segment path in linear time', () => {
+        const segments = 'a/'.repeat(20000);
+        const value = `https://origin.example/${segments}user:pass@example.org`;
+        const expected = `https://origin.example/${segments}example.org`;
+
+        const startedAt = performance.now();
+        const result = stripKnownUrlCredentials(value);
+        const elapsed = performance.now() - startedAt;
+
+        // The old quadratic scan took seconds on this value. The generous bound
+        // catches a regression without failing on a slow CI runner.
+        expect(result).toBe(expected);
+        expect(elapsed).toBeLessThan(1000);
+    }, 10000);
 });
 
 describe('redactUrlCredentials', () => {

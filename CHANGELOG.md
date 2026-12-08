@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `stripKnownUrlCredentials` is exported from the package root and the browser
+  entry point. It redacts a download source URL or path, including credentials
+  in the path and a username that contains `@`, and handles a long
+  separator-heavy path quickly.
+
 ### Changed
 
 ### Deprecated
