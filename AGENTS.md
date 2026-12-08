@@ -24,23 +24,23 @@ platform-agnostic core with injected platform-specific file download wrappers.
 
 ## Technical Context
 
-| Field                  | Value                                                          |
-| ---------------------- | -------------------------------------------------------------- |
-| Language / Version     | TypeScript 5.3, targeting ESNext                               |
-| Runtime                | Node.js — see [DEVELOPMENT.md], modern browsers                |
-| Package Manager        | pnpm ≥ 10.33.4, < 11                                           |
-| Bundler                | Rollup 4 with `@rollup/plugin-typescript`                      |
-| Primary Dependencies   | `@adguard/diff-builder` (patches), `crypto-js`                 |
-| Testing                | Vitest 4.x + legacy QUnit suite                                |
-| Linting                | ESLint 8 (airbnb-typescript + jsdoc plugin)                    |
-| Type Checking          | `tsc --noEmit` (strict mode)                                   |
-| Pre-commit Hooks       | Husky + lint-staged                                            |
-| CI                     | GitHub Actions (ci, mirror, prepare-release, publish-release)  |
-| Storage                | N/A                                                            |
-| Project Type           | Library (single package, dual CJS/ESM output)                  |
-| Target Platform        | Node.js and Browser                                            |
-| Performance Goals      | N/A                                                            |
-| Scale / Scope          | Used as a dependency by AdGuard products                       |
+| Field                | Value                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------ |
+| Language / Version   | TypeScript 5.3, targeting ESNext                                                     |
+| Runtime              | Node.js — see [DEVELOPMENT.md], modern browsers                                      |
+| Package Manager      | pnpm ≥ 10.33.4, < 11                                                                 |
+| Bundler              | Rollup 4 with `@rollup/plugin-typescript`                                            |
+| Primary Dependencies | `@adguard/diff-builder` (patches), `crypto-js`                                       |
+| Testing              | Vitest 4.x + legacy QUnit suite                                                      |
+| Linting              | ESLint 8 (airbnb-typescript + jsdoc plugin)                                          |
+| Type Checking        | `tsc --noEmit` (strict mode)                                                         |
+| Pre-commit Hooks     | Husky + lint-staged                                                                  |
+| CI                   | GitHub Actions (ci, cleanup-merged-branch, mirror, prepare-release, publish-release) |
+| Storage              | N/A                                                                                  |
+| Project Type         | Library (single package, dual CJS/ESM output)                                        |
+| Target Platform      | Node.js and Browser                                                                  |
+| Performance Goals    | N/A                                                                                  |
+| Scale / Scope        | Used as a dependency by AdGuard products                                             |
 
 [DEVELOPMENT.md]: DEVELOPMENT.md#prerequisites
 
@@ -62,7 +62,8 @@ platform-agnostic core with injected platform-specific file download wrappers.
 │   ├── server/                       # Express test server for integration tests
 │   └── fixtures/                     # Test fixture filter files and patches
 ├── _qunit_tests_/                    # Legacy QUnit test suite
-├── .github/                          # CI/CD workflows (ci, mirror, prepare-release, publish-release)
+├── .github/                          # CI/CD workflows (ci, cleanup-merged-branch,
+│                                     # mirror, prepare-release, publish-release)
 ├── package.json
 ├── tsconfig.json                     # TypeScript config (includes all sources)
 ├── tsconfig.build.json               # TypeScript config for production build
