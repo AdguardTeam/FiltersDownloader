@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+## [4.0.0] - 2026-12-08
+
 ## [4.0.0-beta.0] - 2026-12-07
 
 ### Added
@@ -479,7 +481,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [@adguard/diff-builder]: https://github.com/AdguardTeam/DiffBuilder/blob/master/CHANGELOG.md
 
-[Unreleased]: https://github.com/AdguardTeam/FiltersDownloader/compare/v4.0.0-beta.0...HEAD
+[Unreleased]: https://github.com/AdguardTeam/FiltersDownloader/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/AdguardTeam/FiltersDownloader/compare/v4.0.0-beta.0...v4.0.0
 [4.0.0-beta.0]: https://github.com/AdguardTeam/FiltersDownloader/compare/v3.1.1...v4.0.0-beta.0
 [3.1.1]: https://github.com/AdguardTeam/FiltersDownloader/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/AdguardTeam/FiltersDownloader/compare/v3.0.1...v3.1.0
