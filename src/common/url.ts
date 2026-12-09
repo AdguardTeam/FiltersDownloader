@@ -1132,9 +1132,14 @@ const HOST_LOOKAHEAD_SOURCE = String.raw`(?=[^\s/\\?#:]*[.:]|localhost(?:[/\\?#]
  * value that starts with a scheme and two slashes does not match: the prefix
  * group can consume only the first slash, and the username cannot start with
  * the second one. This keeps a real URL's `name:value@` path or query intact.
+ *
+ * The username can contain an at sign, as in
+ * `email@example.com:pa ss@example.org/filter.txt`. The last at sign separates
+ * the userinfo from the host, so the whole `email@example.com:pa ss` part is
+ * removed.
  */
 const SCHEMALESS_USERINFO_WITH_SPACE_REGEXP = new RegExp(
-    String.raw`(?<![^\s"'(<])((?:/)?(?:[^/\\\s@]+/)*)([^\s/\\@:]+):(?=\S)[^\s/\\]*(?:\s+[^\s/\\]*)+@`
+    String.raw`(?<![^\s"'(<])((?:/)?(?:[^/\\\s@]+/)*)([^\s/\\:]+):(?=\S)[^\s/\\]*(?:\s+[^\s/\\]*)+@`
     + HOST_LOOKAHEAD_SOURCE,
     'gi',
 );
@@ -1149,10 +1154,11 @@ const SCHEMALESS_USERINFO_WITH_SPACE_REGEXP = new RegExp(
  *
  * A path separator before the username is accepted, so a Windows path with
  * such a target, for example `C:\filters\user: pa ss@example.org\x.txt`, is
- * covered too.
+ * covered too. The username can contain an at sign, as in
+ * `email@example.com: S3cretPwd@example.org/filter.txt`.
  */
 const SCHEMALESS_USERINFO_WITH_LEADING_SPACE_REGEXP = new RegExp(
-    String.raw`(?<![^\s"'(</\\])((?:[/\\]?)(?:[^/\\\s@]+[/\\])*)([^\s/\\@:]+):\s+[^\s/\\]*(?:\s+[^\s/\\]*)*@`
+    String.raw`(?<![^\s"'(</\\])((?:[/\\]?)(?:[^/\\\s@]+[/\\])*)([^\s/\\:]+):\s+[^\s/\\]*(?:\s+[^\s/\\]*)*@`
     + HOST_LOOKAHEAD_SOURCE,
     'gi',
 );
@@ -1202,8 +1208,10 @@ const stripSchemalessTextCredentials = (value: string): string => stripSchemales
  * `sub/example.org/filter.txt`.
  *
  * A value without a password separator, for example
- * `filters/user@example.txt`, stays unchanged. The default `false` keeps the
- * behavior of earlier versions.
+ * `filters/user@example.txt`, stays unchanged. The username can contain an at
+ * sign, for example `email@example.com:secret@example.org/filter.txt`, and the
+ * last at sign is the separator. The default `false` keeps the behavior of
+ * earlier versions.
  *
  * A rule is not a download source. In the scheme-less mode a token that
  * contains a `name:value@` segment is still treated as a credential, so a

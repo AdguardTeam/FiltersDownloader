@@ -1280,6 +1280,55 @@ describe('FiltersDownloader', () => {
                 expect(scope.isDone()).toBe(false);
             });
 
+            it('rejects a target whose username contains an at sign and a password contains a space', async () => {
+                const usernameWithAtSign = 'email@example.com';
+                const passwordWithSpace = 'S3 cretPwd';
+                const target = `${usernameWithAtSign}:${passwordWithSpace}@host/inc.txt`;
+                const scope = nock(host)
+                    .get(`${parentDirectory}/${target}`)
+                    .reply(200, '||included.com^');
+
+                const error = await FiltersDownloader.resolveIncludes(
+                    [`!#include ${target}`],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Invalid !#include target');
+                expect((error as Error).message).toContain('!#include host/inc.txt');
+
+                const chainText = getErrorChainText(error);
+                expect(chainText).not.toContain(usernameWithAtSign);
+                expect(chainText).not.toContain(passwordWithSpace);
+                expect(chainText).not.toContain('cretPwd');
+                expect(scope.isDone()).toBe(false);
+            });
+
+            it('rejects a target whose username contains an at sign and a password starts with a space', async () => {
+                const usernameWithAtSign = 'email@example.com';
+                const passwordWithLeadingSpace = ' S3cretPwd';
+                const target = `${usernameWithAtSign}:${passwordWithLeadingSpace}@host/inc.txt`;
+                const scope = nock(host)
+                    .get(`${parentDirectory}/${target}`)
+                    .reply(200, '||included.com^');
+
+                const error = await FiltersDownloader.resolveIncludes(
+                    [`!#include ${target}`],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Invalid !#include target');
+                expect((error as Error).message).toContain('!#include host/inc.txt');
+
+                const chainText = getErrorChainText(error);
+                expect(chainText).not.toContain(usernameWithAtSign);
+                expect(chainText).not.toContain(passwordWithLeadingSpace.trim());
+                expect(scope.isDone()).toBe(false);
+            });
+
             it('redacts a username with an at sign in a later error context', async () => {
                 const usernameWithAtSign = 'email@example.com';
                 const secretPassword = 'S3cretPwd';

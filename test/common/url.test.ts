@@ -741,6 +741,11 @@ describe('stripUrlCredentials with isSchemaless', () => {
             expected: 'example.org/filter.txt',
         },
         {
+            name: 'a password with a space and a username that contains an at sign',
+            value: 'email@example.com:S3 cretPwd@host/inc.txt',
+            expected: 'host/inc.txt',
+        },
+        {
             name: 'a digit-first password with a slash',
             value: 'admin:2024#Se/cret@example.org/filter.txt',
             expected: 'example.org/filter.txt',
@@ -884,6 +889,12 @@ describe('stripUrlCredentials with isSchemaless', () => {
             // the leading-space pass. See the stripKnownUrlCredentials tests.
             name: 'a colon in prose before an email address with a path',
             value: 'Error: contact admin@example.org/list.txt',
+        },
+        {
+            // A username that contains an at sign does not change the rule: a
+            // password that starts with a space stays ambiguous with prose.
+            name: 'a colon and a space after a username that contains an at sign',
+            value: 'email@example.com: S3cretPwd@host/inc.txt',
         },
         {
             // A password with a raw separator has no property that tells it
@@ -1248,6 +1259,16 @@ describe('stripKnownUrlCredentials', () => {
         {
             name: 'a scheme-less username that contains an at sign',
             value: 'email@example.com:secret@host/inc.txt',
+            expected: 'host/inc.txt',
+        },
+        {
+            name: 'a scheme-less username that contains an at sign and a password with a space',
+            value: 'email@example.com:S3 cretPwd@host/inc.txt',
+            expected: 'host/inc.txt',
+        },
+        {
+            name: 'a scheme-less username that contains an at sign and a password that starts with a space',
+            value: 'email@example.com: S3cretPwd@host/inc.txt',
             expected: 'host/inc.txt',
         },
         {
