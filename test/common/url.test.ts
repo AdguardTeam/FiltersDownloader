@@ -731,6 +731,11 @@ describe('stripUrlCredentials with isSchemaless', () => {
             expected: 'host/inc.txt',
         },
         {
+            name: 'a scheme-less path with an at sign before the password separator',
+            value: 'filters/user@example.com:pass@2x.png',
+            expected: 'filters/2x.png',
+        },
+        {
             name: 'a digit-first password',
             value: 'admin:2024#Secret1@example.org/filter.txt',
             expected: 'example.org/filter.txt',
@@ -1138,6 +1143,11 @@ describe('startsWithUserinfo', () => {
         {
             name: 'a username that contains an at sign',
             value: 'email@example.com:secret@host/inc.txt',
+            expected: true,
+        },
+        {
+            name: 'an at sign in the username before the password separator',
+            value: 'report@example.org:notes@2x.txt',
             expected: true,
         },
         {

@@ -1256,6 +1256,30 @@ describe('FiltersDownloader', () => {
                 expect(scope.isDone()).toBe(false);
             });
 
+            it('rejects a target with an at sign in the username before the password separator', async () => {
+                const usernameWithAtSign = 'report@example.org';
+                const secretPassword = 'notes';
+                const target = `${usernameWithAtSign}:${secretPassword}@2x.txt`;
+                const scope = nock(host)
+                    .get(`${parentDirectory}/${target}`)
+                    .reply(200, '||included.com^');
+
+                const error = await FiltersDownloader.resolveIncludes(
+                    [`!#include ${target}`],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Invalid !#include target');
+                expect((error as Error).message).toContain('!#include 2x.txt');
+
+                const chainText = getErrorChainText(error);
+                expect(chainText).not.toContain(usernameWithAtSign);
+                expect(chainText).not.toContain(secretPassword);
+                expect(scope.isDone()).toBe(false);
+            });
+
             it('redacts a username with an at sign in a later error context', async () => {
                 const usernameWithAtSign = 'email@example.com';
                 const secretPassword = 'S3cretPwd';

@@ -147,6 +147,7 @@ the full list of recognized constants.
 !
 ! Invalid (scheme-less userinfo — rejected):
 !#include user:pass@example.org/path/includedfile.txt
+!#include email@example.com:secret@example.org/path/includedfile.txt
 ```
 
 `!#include` fetches the referenced file and splices its rules into the output at
@@ -175,8 +176,11 @@ URL from a different origin is rejected, except for a `file:` target, which the
 library ignores as described above.
 
 A scheme-less target whose first path segment has the `userinfo@host` shape,
-for example `user:pass@example.org/filter.txt`, is invalid. The library rejects
-it with an error before it reads a file or makes a request. The error hides the
+for example `user:pass@example.org/filter.txt`, is invalid. The username can
+contain an at sign, for example
+`email@example.com:secret@example.org/filter.txt`, and the last at sign
+separates the userinfo component from the host. The library rejects the target
+with an error before it reads a file or makes a request. The error hides the
 username and the password. The query and the fragment are not part of the path,
 so a colon and an at sign in them are ignored. Both `/` and `\` separate path
 segments here. A colon in a later path segment is not userinfo, so
