@@ -181,14 +181,16 @@ contain an at sign, for example
 `email@example.com:secret@example.org/filter.txt`, and the last at sign
 separates the userinfo component from the host. The library rejects the target
 with an error before it reads a file or makes a request. The error hides the
-username and the password. The query and the fragment are not part of the path,
-so a colon and an at sign in them are ignored. Both `/` and `\` separate path
-segments here. A colon in a later path segment is not userinfo, so
-`sub/file:name@2x.txt` stays a path. An at sign without a userinfo colon also
-stays a path, for example `file@2x.txt`. An absolute Windows path stays a path,
-for example `C:\filters\include.txt`, and the same target is ignored for a URL
-origin. A drive-relative path such as `C:file@2x.txt` is rejected because it
-has the userinfo shape.
+username and the password. A colon that follows the first `?` or `#` is not a
+userinfo separator, so `file@2x.txt?u=a:b@c` stays a path. A password can
+contain `?` or `#`, so a colon before the last at sign is still userinfo, for
+example `email@example.com:2024#Secret1@example.org/filter.txt` is rejected and
+redacted. Both `/` and `\` separate path segments here. A colon in a later path
+segment is not userinfo, so `sub/file:name@2x.txt` stays a path. An at sign
+without a userinfo colon also stays a path, for example `file@2x.txt`. An
+absolute Windows path stays a path, for example `C:\filters\include.txt`, and
+the same target is ignored for a URL origin. A drive-relative path such as
+`C:file@2x.txt` is rejected because it has the userinfo shape.
 
 `!#include` directives are fetched one at a time in filter order. If an include
 fails, the library rejects and does not fetch the includes after it.

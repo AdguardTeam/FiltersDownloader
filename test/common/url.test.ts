@@ -1287,6 +1287,11 @@ describe('stripKnownUrlCredentials', () => {
             expected: 'example.org/filter.txt',
         },
         {
+            name: 'a path segment with an at sign before the password separator',
+            value: 'filters/user@example.com:pass@2x.png',
+            expected: 'filters/2x.png',
+        },
+        {
             name: 'a url with a one-letter username',
             value: 'u:pass@example.org/missing.txt',
             expected: 'example.org/missing.txt',
