@@ -948,18 +948,31 @@ const SCHEME_WITH_SLASHES_REGEXP = /^[a-z][a-z0-9+.-]+:[\\/]/i;
  * parser removes that at sign as a username when a scheme is present, so the
  * scheme-less pass must not try such a value.
  *
+ * The query and the fragment are not part of the scheme-less authority here.
+ * A colon after the first `?` or `#` does not start a userinfo component, so
+ * an at sign in the path stays a path. The malformed-password form whose `#`
+ * or `?` follows the colon, for example
+ * `admin:2024#Secret1@example.org/filter.txt`, is still userinfo.
+ *
  * The include target guard uses the same check, so the rejection and the
  * credential redaction cannot drift apart.
  *
  * @param value Value that is parsed with a placeholder scheme.
  *
- * @returns `true` if a colon precedes the last at sign.
+ * @returns `true` if a colon before the first `?` or `#` precedes the last at
+ * sign.
  */
 export const startsWithUserinfo = (value: string): boolean => {
     const colonIndex = value.indexOf(':');
     const atSignIndex = value.lastIndexOf('@');
 
-    return colonIndex !== -1 && atSignIndex !== -1 && colonIndex < atSignIndex;
+    if (colonIndex === -1 || atSignIndex === -1 || colonIndex > atSignIndex) {
+        return false;
+    }
+
+    const delimiterIndex = value.search(/[?#]/);
+
+    return delimiterIndex === -1 || colonIndex < delimiterIndex;
 };
 
 /**

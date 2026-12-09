@@ -909,6 +909,14 @@ describe('stripUrlCredentials with isSchemaless', () => {
             value: 'https://myhost:8080/path?email=user@example.com',
         },
         {
+            name: 'a path at sign with a colon and an at sign in the query',
+            value: 'file@2x.txt?u=a:b@c',
+        },
+        {
+            name: 'a path at sign with a colon and an at sign in the fragment',
+            value: 'file@2x.txt#a:b@c',
+        },
+        {
             name: 'a rule without credentials',
             value: '||example.org^',
         },
@@ -1166,6 +1174,21 @@ describe('startsWithUserinfo', () => {
             expected: false,
         },
         {
+            name: 'a colon and an at sign in the query after a path at sign',
+            value: 'file@2x.txt?u=a:b@c',
+            expected: false,
+        },
+        {
+            name: 'a colon and an at sign in the fragment after a path at sign',
+            value: 'file@2x.txt#a:b@c',
+            expected: false,
+        },
+        {
+            name: 'a malformed password whose fragment follows the colon',
+            value: 'admin:2024#Secret1@example.org/filter.txt',
+            expected: true,
+        },
+        {
             name: 'a value without an at sign',
             value: 'user:pass',
             expected: false,
@@ -1252,6 +1275,14 @@ describe('stripKnownUrlCredentials', () => {
         {
             name: 'a url with a password-looking value in the query',
             value: 'https://example.org/?q=user:pass@',
+        },
+        {
+            name: 'a local path with an at sign and a userinfo shape in the query',
+            value: 'filters/file@2x.txt?u=a:b@c',
+        },
+        {
+            name: 'a local path with an at sign and a userinfo shape in the fragment',
+            value: 'filters/file@2x.txt#a:b@c',
         },
     ])('keeps $name unchanged', ({ value }) => {
         expect(stripKnownUrlCredentials(value)).toBe(value);

@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A scheme-less `!#include` target whose username contains `@`, for example
+- A scheme-less `!#include` target whose first path segment has a userinfo
+  component with `@` in the username, for example
   `!#include user@example.com:secret@example.org/filter.txt`, now fails, and
   the error hides the username and the password.
 

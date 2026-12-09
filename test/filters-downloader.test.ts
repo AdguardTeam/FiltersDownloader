@@ -1351,6 +1351,24 @@ describe('FiltersDownloader', () => {
                 expect(scope.isDone()).toBe(true);
             });
 
+            it('keeps a path at sign when the query has a colon and an at sign', async () => {
+                const target = 'file@2x.txt?u=a:b@c';
+                const scope = nock(host)
+                    .get(`${parentDirectory}/${target}`)
+                    .reply(404);
+
+                const error = await FiltersDownloader.resolveIncludes(
+                    [`!#include ${target}`],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Failed to resolve the include directive');
+                expect(getErrorChainText(error)).toContain(`!#include ${target}`);
+                expect(scope.isDone()).toBe(true);
+            });
+
             it('resolves a target whose fragment contains a userinfo shape', async () => {
                 const scope = nock(host)
                     .get(`${parentDirectory}/inclusion.txt`)
