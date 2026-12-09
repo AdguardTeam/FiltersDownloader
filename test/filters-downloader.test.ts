@@ -677,6 +677,20 @@ describe('FiltersDownloader', () => {
             )).rejects.toThrowError(new Error(mergeErrorDetails(errorDetails)));
         });
 
+        it('redacts a scheme-less include target whose username contains an at sign', async () => {
+            const target = 'email@example.com:secret@host/inc.txt';
+            const error = await FiltersDownloader.resolveIncludes(
+                [`!#include ${target}`],
+                undefined,
+                FilterCompilerConditionsConstants,
+            ).catch((e: Error) => e);
+
+            expect(error).toBeInstanceOf(Error);
+            expect((error as Error).message).toContain('!#include host/inc.txt');
+            expect((error as Error).message).not.toContain('secret');
+            expect((error as Error).message).not.toContain('email@example.com');
+        });
+
         it('failed to resolve the include directive without file path', async () => {
             const rules = [
                 'always_included_rule',
@@ -1238,6 +1252,22 @@ describe('FiltersDownloader', () => {
 
                 const filter = await FiltersDownloader.resolveIncludes(
                     ['!#include file@2x.txt'],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                );
+
+                expect(filter).toEqual(['||included.com^']);
+                expect(scope.isDone()).toBe(true);
+            });
+
+            it('keeps an at sign before a later colon in the first segment as a path', async () => {
+                const target = 'a@b:c@d.txt';
+                const scope = nock(host)
+                    .get(`${parentDirectory}/${target}`)
+                    .reply(200, '||included.com^', { 'Content-Type': 'text/plain' });
+
+                const filter = await FiltersDownloader.resolveIncludes(
+                    [`!#include ${target}`],
                     `${host}${parentDirectory}`,
                     FilterCompilerConditionsConstants,
                 );

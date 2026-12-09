@@ -770,6 +770,16 @@ describe('stripUrlCredentials with isSchemaless', () => {
             expected: 'example.org/missing.txt',
         },
         {
+            name: 'a password with a raw hash sign',
+            value: 'user:pa#ss@example.org/filter.txt',
+            expected: 'example.org/filter.txt',
+        },
+        {
+            name: 'a password with a raw question mark after a path prefix',
+            value: 'sub/user:pa?ss@example.org/x.txt',
+            expected: 'sub/example.org/x.txt',
+        },
+        {
             name: 'a one-letter username after a drive-like prefix',
             value: 'C:user:pass@example.org/f.txt',
             expected: 'example.org/f.txt',
@@ -892,6 +902,14 @@ describe('stripUrlCredentials with isSchemaless', () => {
         {
             name: 'a url with a scheme and a colon in the query',
             value: 'https://example.org/filter.txt?email=user:pass@example.com',
+        },
+        {
+            name: 'a protocol-relative query with a path separator',
+            value: '//origin.example/list?x/a@b:second@example.net',
+        },
+        {
+            name: 'a scheme-less query with a path separator',
+            value: 'sub/list?x/a@b:second@example.net',
         },
         {
             name: 'a valid url with a path after a single-label host and a port',
@@ -1179,6 +1197,111 @@ describe('stripKnownUrlCredentials', () => {
             value: 'u:pass@example.org/missing.txt',
             expected: 'example.org/missing.txt',
         },
+        {
+            name: 'a path segment whose username contains an at sign',
+            value: 'https://origin.example/dir/user@name:pass@example.net/missing.txt',
+            expected: 'https://origin.example/dir/example.net/missing.txt',
+        },
+        {
+            name: 'a scheme with one slash and credentials in the path',
+            value: 'https:/origin.example/dir/user:pass@example.org/missing.txt',
+            expected: 'https:/origin.example/dir/example.org/missing.txt',
+        },
+        {
+            name: 'a scheme with one slash and credentials in the authority',
+            value: 'https:/user:pass@example.org/filter.txt',
+            expected: 'https:/example.org/filter.txt',
+        },
+        {
+            name: 'a scheme with backslashes and credentials in the path',
+            value: 'https:\\origin.example\\dir\\user:pass@example.org\\missing.txt',
+            expected: 'https:\\origin.example\\dir\\example.org\\missing.txt',
+        },
+        {
+            name: 'a scheme with backslashes and credentials in the authority',
+            value: 'https:\\user:pass@example.org\\filter.txt',
+            expected: 'https:\\example.org\\filter.txt',
+        },
+        {
+            name: 'leading whitespace',
+            value: '  https://user:pass@example.org/filter.txt',
+            expected: '  https://example.org/filter.txt',
+        },
+        {
+            name: 'a leading tab',
+            value: '\thttps://user:pass@example.org/filter.txt',
+            expected: '\thttps://example.org/filter.txt',
+        },
+        {
+            name: 'leading whitespace before a path userinfo',
+            value: '  https://origin.example/dir/user:pass@example.net/x.txt',
+            expected: '  https://origin.example/dir/example.net/x.txt',
+        },
+        {
+            name: 'a leading tab before a path userinfo',
+            value: '\thttps:/origin.example/dir/user:pass@example.net/x.txt',
+            expected: '\thttps:/origin.example/dir/example.net/x.txt',
+        },
+        {
+            name: 'a leading newline before a path userinfo',
+            value: '\nhttps://origin.example/dir/user:pass@example.net/x.txt',
+            expected: '\nhttps://origin.example/dir/example.net/x.txt',
+        },
+        {
+            name: 'leading whitespace before a backslash path userinfo',
+            value: '  https:\\origin.example\\dir\\user:pass@example.net\\x.txt',
+            expected: '  https:\\origin.example\\dir\\example.net\\x.txt',
+        },
+        {
+            name: 'leading whitespace before a path userinfo and a query',
+            value: '  https://origin.example/dir/user:pass@example.net/x.txt?q=1#f',
+            expected: '  https://origin.example/dir/example.net/x.txt?q=1#f',
+        },
+        {
+            name: 'multiple credentials in one path',
+            value: 'https://origin.example/dir/user:pass@example.org/sub/user2:pass2@example.net/x.txt',
+            expected: 'https://origin.example/dir/example.org/sub/example.net/x.txt',
+        },
+        {
+            name: 'multiple credentials in a scheme-less path',
+            value: 'sub/user:pass@example.org/dir/user2:pass2@example.net/x.txt',
+            expected: 'sub/example.org/dir/example.net/x.txt',
+        },
+        {
+            name: 'a backslash path segment with a userinfo',
+            value: 'https://origin.example/dir\\sub\\user:pass@example.org\\missing.txt',
+            expected: 'https://origin.example/dir\\sub\\example.org\\missing.txt',
+        },
+        {
+            name: 'a scheme-less path segment whose username contains an at sign',
+            value: 'sub/user@name:pass@example.org/missing.txt',
+            expected: 'sub/example.org/missing.txt',
+        },
+        {
+            name: 'a scheme-less password with a raw hash sign',
+            value: 'user:pa#ss@example.org/filter.txt',
+            expected: 'example.org/filter.txt',
+        },
+        {
+            name: 'a scheme-less password with a raw question mark',
+            value: 'sub/user:pa?ss@example.org/x.txt',
+            expected: 'sub/example.org/x.txt',
+        },
+        {
+            name: 'a scheme-less password that starts with a space and a raw hash sign',
+            value: 'user: pa#ss@example.org/filter.txt',
+            expected: 'example.org/filter.txt',
+        },
+        {
+            name: 'a scheme-less password that starts with a space and a raw question mark',
+            value: 'sub/user: pa?ss@example.org/x.txt',
+            expected: 'sub/example.org/x.txt',
+        },
+        {
+            name: 'a scheme-less password that starts with a space before a query',
+            value: 'adg-user: pa ss@example.org/list.txt?q=1#f',
+            expected: 'example.org/list.txt?q=1#f',
+        },
     ])('redacts $name', ({ value, expected }) => {
         expect(stripKnownUrlCredentials(value)).toBe(expected);
     });
@@ -1196,9 +1319,130 @@ describe('stripKnownUrlCredentials', () => {
             name: 'a url with a password-looking value in the query',
             value: 'https://example.org/?q=user:pass@',
         },
+        {
+            name: 'a path at sign followed by a query userinfo',
+            value: 'sub/user@file.txt?x=user:pass@example.net',
+        },
+        {
+            name: 'a query with a path separator after a userinfo-shaped segment',
+            value: '//origin.example/list?x/a@b:second@example.net',
+        },
+        {
+            name: 'a leading-space password-looking value in a query',
+            value: 'https://example.org/x.txt?q=user: pa ss@example.org',
+        },
+        {
+            name: 'a leading-space password-looking value in a query after a path separator',
+            value: 'https://example.org/x.txt?q=/user: pa ss@example.org',
+        },
+        {
+            name: 'a leading-space password-looking value in a fragment',
+            value: 'https://example.org/x.txt#user: pa ss@example.org',
+        },
+        {
+            name: 'a url with leading whitespace and no userinfo',
+            value: '  https://example.org/dir/filter.txt',
+        },
     ])('keeps $name unchanged', ({ value }) => {
         expect(stripKnownUrlCredentials(value)).toBe(value);
     });
+
+    it('redacts a 20000-segment path in linear time', () => {
+        const segments = 'a/'.repeat(20000);
+        const value = `https://origin.example/${segments}user:pass@example.org`;
+        const expected = `https://origin.example/${segments}example.org`;
+
+        const startedAt = performance.now();
+        const result = stripKnownUrlCredentials(value);
+        const elapsed = performance.now() - startedAt;
+
+        // The old quadratic scan took seconds on this value. The generous bound
+        // catches a regression without failing on a slow CI runner.
+        expect(result).toBe(expected);
+        expect(elapsed).toBeLessThan(1000);
+    }, 10000);
+
+    it('keeps a 20000-segment digit-first-looking path unchanged in linear time', () => {
+        const segments = 'a:1?/'.repeat(20000);
+        // The first `?` starts the query of the absolute URL, so the at sign
+        // there is outside the path and the value stays unchanged by design.
+        const value = `https://origin.example/${segments}user:pass@example.org`;
+        // The scheme-less form exercises the suffix scan: the only at sign is
+        // at the end, so no digit-first candidate can be accepted.
+        const schemeLessValue = `${segments}@`;
+        // A second scheme-less form puts an at sign in every segment. The
+        // tail after each first at sign is `/`, which cannot start a host.
+        const segmentsWithAtSign = 'a:1?@/'.repeat(20000);
+
+        const startedAt = performance.now();
+        const result = stripKnownUrlCredentials(value);
+        const schemeLessResult = stripKnownUrlCredentials(schemeLessValue);
+        const resultWithAtSign = stripKnownUrlCredentials(segmentsWithAtSign);
+        const elapsed = performance.now() - startedAt;
+
+        // The old scan rescanned the suffix for every digit-first-looking
+        // segment. The generous bound catches a regression without failing on
+        // a slow CI runner.
+        expect(result).toBe(value);
+        expect(schemeLessResult).toBe(schemeLessValue);
+        expect(resultWithAtSign).toBe(segmentsWithAtSign);
+        expect(elapsed).toBeLessThan(1000);
+    }, 10000);
+
+    it('keeps a 20000-segment at-sign path unchanged in linear time', () => {
+        const segments = 'a@b/'.repeat(20000);
+        const value = `https://origin.example/${segments}x.txt`;
+
+        const startedAt = performance.now();
+        const result = stripKnownUrlCredentials(value);
+        const elapsed = performance.now() - startedAt;
+
+        // A segment with an at sign but no colon cannot start a userinfo. The
+        // scan must not rescan the suffix for every at sign.
+        expect(result).toBe(value);
+        expect(elapsed).toBeLessThan(1000);
+    }, 10000);
+
+    it('redacts a 20000-segment path with many credentials in linear time', () => {
+        const segments = 'user:pass@example.org/'.repeat(20000);
+        const value = `https://origin.example/${segments}x.txt`;
+        const expected = `https://origin.example/${'example.org/'.repeat(20000)}x.txt`;
+
+        const startedAt = performance.now();
+        const result = stripKnownUrlCredentials(value);
+        const elapsed = performance.now() - startedAt;
+
+        // A host tail scan that walks the rest of the path for every
+        // credential is quadratic. The generous bound catches a regression.
+        expect(result).toBe(expected);
+        expect(elapsed).toBeLessThan(1000);
+    }, 10000);
+
+    it('keeps a 20000-segment digit-first-at path unchanged in linear time', () => {
+        const value = 'a:1?@/'.repeat(20000);
+
+        const startedAt = performance.now();
+        const result = stripKnownUrlCredentials(value);
+        const elapsed = performance.now() - startedAt;
+
+        // Every at sign is followed by a separator, so no segment can start a
+        // userinfo. The scan must not parse the suffix for every segment.
+        expect(result).toBe(value);
+        expect(elapsed).toBeLessThan(1000);
+    }, 10000);
+
+    it('keeps a 20000-segment query-userinfo path unchanged in linear time', () => {
+        const value = `${'x?q=user:pass@/'.repeat(20000)}@z:1`;
+
+        const startedAt = performance.now();
+        const result = stripKnownUrlCredentials(value);
+        const elapsed = performance.now() - startedAt;
+
+        // The userinfo-shaped value is in the query, so the path part has no
+        // userinfo. The scan must not parse the suffix for every segment.
+        expect(result).toBe(value);
+        expect(elapsed).toBeLessThan(1000);
+    }, 10000);
 });
 
 describe('redactUrlCredentials', () => {
@@ -1311,6 +1555,24 @@ describe('redactErrorCredentials', () => {
         expect(error.message).toBe('Cannot open sub/example.org/missing.txt');
     });
 
+    it('redacts a scheme-less known url with a raw hash sign in the password', () => {
+        const url = 'user:pa#ss@example.org/filter.txt';
+        const error = new Error(`Failed to fetch ${url}`);
+
+        redactErrorCredentials(error, url);
+
+        expect(error.message).toBe('Failed to fetch example.org/filter.txt');
+    });
+
+    it('redacts a scheme-less known url with a raw question mark in the password', () => {
+        const url = 'sub/user:pa?ss@example.org/x.txt';
+        const error = new Error(`Failed to fetch ${url}`);
+
+        redactErrorCredentials(error, url);
+
+        expect(error.message).toBe('Failed to fetch sub/example.org/x.txt');
+    });
+
     it('redacts a known url with a userinfo in the path', () => {
         const url = 'https://origin.example/dir/sub/user:pass@example.org/missing.txt';
         const error = new Error(`Response status for url ${url} is invalid: 404`);
@@ -1319,6 +1581,17 @@ describe('redactErrorCredentials', () => {
 
         expect(error.message).toBe(
             'Response status for url https://origin.example/dir/sub/example.org/missing.txt is invalid: 404',
+        );
+    });
+
+    it('redacts a known url with leading whitespace and a userinfo in the path', () => {
+        const url = '  https://origin.example/dir/sub/user:pass@example.org/missing.txt';
+        const error = new Error(`Failed to fetch ${url}`);
+
+        redactErrorCredentials(error, url);
+
+        expect(error.message).toBe(
+            'Failed to fetch   https://origin.example/dir/sub/example.org/missing.txt',
         );
     });
 

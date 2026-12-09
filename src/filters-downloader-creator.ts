@@ -261,8 +261,10 @@ interface IFiltersDownloader {
  * `sub/file:name@2x.txt`, stays a path. Inside that segment a colon must come
  * before the first at sign. A drive-absolute path such as
  * `C:\filters\include.txt` stays a path, because its first segment is the
- * drive prefix and has no at sign. The check uses the same function as the
- * credential redaction, so the rejection and the redaction cannot drift apart.
+ * drive prefix and has no at sign. The check is deliberately stricter than
+ * the credential redaction: a target that this guard treats as a path can
+ * still be shortened in display text when its userinfo-shaped segment is
+ * redacted.
  *
  * @param target Include target.
  *

@@ -9,13 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `stripKnownUrlCredentials` is exported from the package root and the browser
+  entry point. It redacts a download source URL or path, including credentials
+  in the path and a username that contains `@`.
+
 ### Changed
+
+- `stripUrlCredentials(value, true)` now removes userinfo from every path
+  segment and accepts a username that contains `@`.
 
 ### Deprecated
 
 ### Removed
 
 ### Fixed
+
+- `redactErrorCredentials()` now removes path credentials from a known URL that
+  starts with whitespace.
+- `redactErrorCredentials()` now removes the userinfo from a scheme-less
+  `!#include` target whose username contains `@`.
 
 ### Security
 
