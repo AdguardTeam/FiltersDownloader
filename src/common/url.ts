@@ -1027,7 +1027,25 @@ const getUserinfoStartOffsets = (value: string): number[] => {
 };
 
 /**
+ * Matches a character that separates path segments in a scheme-less value.
+ */
+const PATH_SEPARATOR_REGEXP = /[/\\]/;
+
+/**
  * Removes the userinfo component from a scheme-less value at the given offset.
+ *
+ * A colon after the first at sign means that the first at sign is part of the
+ * username, for example `email@example.com:secret@example.org`. The username
+ * can also contain `?` or `#`, so the scheme-aware pass can stop at the first
+ * at sign. The value starts with userinfo, so the component ends at its last
+ * at sign then. This keeps the redaction on the same boundary as the include
+ * target guard, and a malformed password whose `#` or `?` comes before the at
+ * sign, for example `email@example.com:2024#Secret1@example.org`, is removed
+ * too.
+ *
+ * A colon before the first at sign is an ordinary userinfo, for example
+ * `user:pass@example.org`. Its password can contain `/` or `\`, for example
+ * `admin:2024#Se/cret@example.org/x.txt`, so the scheme-aware pass handles it.
  *
  * @param value Value without a scheme.
  * @param offset Offset at which a userinfo component can start.
@@ -1037,6 +1055,17 @@ const getUserinfoStartOffsets = (value: string): number[] => {
  */
 const stripUserinfoAt = (value: string, offset: number): string | undefined => {
     const candidate = value.slice(offset);
+    const segmentEnd = candidate.search(PATH_SEPARATOR_REGEXP);
+    const firstSegment = segmentEnd === -1 ? candidate : candidate.slice(0, segmentEnd);
+
+    if (
+        startsWithUserinfo(firstSegment)
+        && firstSegment.indexOf(':') > firstSegment.indexOf('@')
+    ) {
+        const atSignIndex = firstSegment.lastIndexOf('@');
+
+        return `${value.slice(0, offset)}${candidate.slice(atSignIndex + 1)}`;
+    }
 
     if (!startsWithUserinfo(candidate)) {
         return undefined;

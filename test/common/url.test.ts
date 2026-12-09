@@ -741,6 +741,11 @@ describe('stripUrlCredentials with isSchemaless', () => {
             expected: 'example.org/filter.txt',
         },
         {
+            name: 'a digit-first password and a username that contains an at sign',
+            value: 'email@example.com:2024#Secret1@example.org/filter.txt',
+            expected: 'example.org/filter.txt',
+        },
+        {
             name: 'a password with a space and a username that contains an at sign',
             value: 'email@example.com:S3 cretPwd@host/inc.txt',
             expected: 'host/inc.txt',
@@ -1200,6 +1205,11 @@ describe('startsWithUserinfo', () => {
             expected: true,
         },
         {
+            name: 'a malformed password and a username that contains an at sign',
+            value: 'email@example.com:2024#Secret1@example.org/filter.txt',
+            expected: true,
+        },
+        {
             name: 'a value without an at sign',
             value: 'user:pass',
             expected: false,
@@ -1270,6 +1280,11 @@ describe('stripKnownUrlCredentials', () => {
             name: 'a scheme-less username that contains an at sign and a password that starts with a space',
             value: 'email@example.com: S3cretPwd@host/inc.txt',
             expected: 'host/inc.txt',
+        },
+        {
+            name: 'a scheme-less username that contains an at sign and a digit-first password',
+            value: 'email@example.com:2024#Secret1@example.org/filter.txt',
+            expected: 'example.org/filter.txt',
         },
         {
             name: 'a url with a one-letter username',
