@@ -984,49 +984,38 @@ const SCHEME_WITH_SLASHES_REGEXP = /^[a-z][a-z0-9+.-]+:[\\/]/i;
  * Checks that a value can start with a userinfo component.
  *
  * A userinfo component has a colon between the username and the password. The
- * check compares the colon with the first at sign, because a scheme-less
- * value can be a local path whose file name contains an at sign, for example
- * `filters/user@example.txt`. The URL parser removes that at sign as a
- * username when a scheme is present, so the scheme-less pass must not try such
- * a value.
+ * username can contain an at sign, as in
+ * `email@example.com:secret@example.org`, so the last at sign separates the
+ * userinfo from the host. A scheme-less value can be a local path whose file
+ * name contains an at sign, for example `filters/user@example.txt`. The URL
+ * parser removes that at sign as a username when a scheme is present, so the
+ * scheme-less pass must not try such a value.
  *
- * The include target guard uses this conservative check. It is deliberately
- * stricter than the redaction check: a target that the guard treats as a path
- * can still be shortened in display text when its userinfo-shaped segment is
- * redacted. Credential redaction uses the wider
- * {@link startsWithLastAtSignUserinfo} for a value that is known to be a
- * download source.
+ * The query and the fragment are not part of the scheme-less userinfo here.
+ * A colon after the first `?` or `#` does not start a userinfo component, so
+ * an at sign in the path stays a path. The malformed-password form whose `#`
+ * or `?` follows the colon, for example
+ * `admin:2024#Secret1@example.org/filter.txt`, is still userinfo.
+ *
+ * The include target guard and the credential redaction use this check, so the
+ * rejection and the redaction cannot drift apart.
  *
  * @param value Value that is parsed with a placeholder scheme.
  *
- * @returns `true` if a colon precedes the first at sign.
+ * @returns `true` if a colon before the first `?` or `#` precedes the last at
+ * sign.
  */
 export const startsWithUserinfo = (value: string): boolean => {
     const colonIndex = value.indexOf(':');
-    const atSignIndex = value.indexOf('@');
-
-    return colonIndex !== -1 && atSignIndex !== -1 && colonIndex < atSignIndex;
-};
-
-/**
- * Checks that a value can start with a userinfo component whose username
- * contains an at sign.
- *
- * The last at sign is the separator, so a Basic-auth username can contain one,
- * for example `user@name:pass@example.org`. Use this check only for credential
- * redaction of a value that is known to be a download source: a local path can
- * contain an at sign and a later colon, and the include target guard stays on
- * the conservative first-at-sign rule from {@link startsWithUserinfo}.
- *
- * @param value Value that is parsed with a placeholder scheme.
- *
- * @returns `true` if a colon precedes the last at sign.
- */
-const startsWithLastAtSignUserinfo = (value: string): boolean => {
-    const colonIndex = value.indexOf(':');
     const atSignIndex = value.lastIndexOf('@');
 
-    return colonIndex !== -1 && atSignIndex !== -1 && colonIndex < atSignIndex;
+    if (colonIndex === -1 || atSignIndex === -1 || colonIndex > atSignIndex) {
+        return false;
+    }
+
+    const delimiterIndex = value.search(/[?#]/);
+
+    return delimiterIndex === -1 || colonIndex < delimiterIndex;
 };
 
 /**
@@ -1051,6 +1040,47 @@ const PATH_END_REGEXP = /[?#]/;
 const WHITESPACE_REGEXP = /\s/;
 
 /**
+ * Matches a character that separates path segments in a scheme-less value.
+ */
+const PATH_SEPARATOR_REGEXP = /[/\\]/;
+
+/**
+ * Returns the offset of the at sign that separates the userinfo from the host
+ * in a scheme-less path segment.
+ *
+ * The query and the fragment are not part of the userinfo. The last at sign
+ * before the first `?` or `#` separates the userinfo when it comes after the
+ * colon, for example `email@example.com:secret@host?x=a@b`. When that at sign
+ * comes before the colon, or the `?` or `#` comes first, the character belongs
+ * to the password and the separator is the last at sign of the segment, for
+ * example `first.last:2024#Secret1@host`.
+ *
+ * @param segment Scheme-less path segment.
+ *
+ * @returns Offset of the separating at sign, or `-1` if the segment does not
+ * start with userinfo.
+ */
+const getSegmentAtSignIndex = (segment: string): number => {
+    if (!startsWithUserinfo(segment)) {
+        return -1;
+    }
+
+    const colonIndex = segment.indexOf(':');
+    const delimiterIndex = segment.search(PATH_END_REGEXP);
+    const authorityEnd = delimiterIndex === -1 ? segment.length : delimiterIndex;
+    const authorityAtSignIndex = segment
+        .slice(0, authorityEnd)
+        .lastIndexOf('@');
+
+    // The at sign before the delimiter can be the one in the username, which
+    // is before the colon. It is not the separator then, so the delimiter
+    // belongs to the password.
+    return authorityAtSignIndex > colonIndex
+        ? authorityAtSignIndex
+        : segment.lastIndexOf('@');
+};
+
+/**
  * Finds the end of the userinfo component that starts at the given offset in a
  * scheme-less value.
  *
@@ -1058,6 +1088,12 @@ const WHITESPACE_REGEXP = /\s/;
  * a malformed password can contain that character before the at sign. The
  * scheme-aware leak-safe pass identifies the at sign, including the case where
  * the password contains a separator and the at sign is in a later segment.
+ *
+ * A username that looks like a host with a port, for example
+ * `first.last:2024#Secret1@host`, has no userinfo for the parser: the part
+ * before the colon has a dot. The first path segment then gives the separator
+ * through {@link getSegmentAtSignIndex}, the same rule as
+ * {@link startsWithUserinfo}.
  *
  * @param value Value without a scheme.
  * @param offset Offset at which a userinfo component can start.
@@ -1074,6 +1110,14 @@ const getUserinfoEnd = (value: string, offset: number): number | undefined => {
     }
 
     const candidate = value.slice(offset);
+    const segmentEnd = candidate.search(PATH_SEPARATOR_REGEXP);
+    const firstSegment = segmentEnd === -1 ? candidate : candidate.slice(0, segmentEnd);
+    const atSignIndexInSegment = getSegmentAtSignIndex(firstSegment);
+
+    if (atSignIndexInSegment !== -1) {
+        return offset + atSignIndexInSegment + 1;
+    }
+
     const valueWithPlaceholder = `${STRIP_CREDENTIALS_PLACEHOLDER}${candidate}`;
     const parsedUrl = parseUrlCredentialsAt(valueWithPlaceholder, 0, true);
 
@@ -1135,10 +1179,11 @@ const stripSchemalessPathCredentials = (value: string): string => {
         const segment = value.slice(offset, segmentEnd);
         const pathEndIndex = segment.search(PATH_END_REGEXP);
         const pathSegment = pathEndIndex === -1 ? segment : segment.slice(0, pathEndIndex);
+        const pathSegmentAtSignIndex = getSegmentAtSignIndex(pathSegment);
 
-        if (startsWithLastAtSignUserinfo(pathSegment)) {
+        if (pathSegmentAtSignIndex !== -1) {
             parts.push(value.slice(copiedIndex, offset));
-            copiedIndex = offset + pathSegment.lastIndexOf('@') + 1;
+            copiedIndex = offset + pathSegmentAtSignIndex + 1;
 
             if (pathEndIndex !== -1) {
                 // The rest of this segment is the host, the query, or the
@@ -1265,9 +1310,15 @@ const HOST_LOOKAHEAD_SOURCE = String.raw`(?=[^\s/\\?#:]*[.:]|localhost(?:[/\\?#]
  * value that starts with a scheme and two slashes does not match: the prefix
  * group can consume only the first slash, and the username cannot start with
  * the second one. This keeps a real URL's `name:value@` path or query intact.
+ *
+ * The username can contain an at sign, as in
+ * `email@example.com:pa ss@example.org/filter.txt`. The last at sign separates
+ * the userinfo from the host, so the whole `email@example.com:pa ss` part is
+ * removed. The path prefix and the username exclude `?` and `#`, so the match
+ * does not start in the path and cross into the query or the fragment.
  */
 const SCHEMALESS_USERINFO_WITH_SPACE_REGEXP = new RegExp(
-    String.raw`(?<![^\s"'(<])((?:/)?(?:[^/\\\s@]+/)*)([^\s/\\@:]+):(?=\S)[^\s/\\]*(?:\s+[^\s/\\]*)+@`
+    String.raw`(?<![^\s"'(<])((?:/)?(?:[^/\\\s@?#]+/)*)([^\s/\\:?#]+):(?=\S)[^\s/\\]*(?:\s+[^\s/\\]*)+@`
     + HOST_LOOKAHEAD_SOURCE,
     'gi',
 );
@@ -1282,13 +1333,14 @@ const SCHEMALESS_USERINFO_WITH_SPACE_REGEXP = new RegExp(
  *
  * A path separator before the username is accepted, so a Windows path with
  * such a target, for example `C:\filters\user: pa ss@example.org\x.txt`, is
- * covered too. The path prefix and the username exclude `?` and `#`, so the
- * match does not start in the path and cross into the query or the fragment. A
- * `?` or `#` in the password is still covered, for example
- * `user: pa#ss@example.org/filter.txt`.
+ * covered too. The username can contain an at sign, as in
+ * `email@example.com: S3cretPwd@example.org/filter.txt`. The path prefix and
+ * the username exclude `?` and `#`, so the match does not start in the path
+ * and cross into the query or the fragment. A `?` or `#` in the password is
+ * still covered, for example `user: pa#ss@example.org/filter.txt`.
  */
 const SCHEMALESS_USERINFO_WITH_LEADING_SPACE_REGEXP = new RegExp(
-    String.raw`(?<![^\s"'(</\\])((?:[/\\]?)(?:[^/\\\s@?#]+[/\\])*)([^\s/\\@:?#]+):\s+[^\s/\\]*(?:\s+[^\s/\\]*)*@`
+    String.raw`(?<![^\s"'(</\\])((?:[/\\]?)(?:[^/\\\s@?#]+[/\\])*)([^\s/\\:?#]+):\s+[^\s/\\]*(?:\s+[^\s/\\]*)*@`
     + HOST_LOOKAHEAD_SOURCE,
     'gi',
 );
@@ -1350,8 +1402,10 @@ const stripSchemalessTextCredentials = (value: string): string => stripSchemales
  * `sub/example.org/filter.txt`.
  *
  * A value without a password separator, for example
- * `filters/user@example.txt`, stays unchanged. The default `false` keeps the
- * behavior of earlier versions.
+ * `filters/user@example.txt`, stays unchanged. The username can contain an at
+ * sign, for example `email@example.com:secret@example.org/filter.txt`, and the
+ * last at sign is the separator. The default `false` keeps the behavior of
+ * earlier versions.
  *
  * A rule is not a download source. In the scheme-less mode a token that
  * contains a `name:value@` segment is still treated as a credential, so a

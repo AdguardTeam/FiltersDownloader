@@ -1245,6 +1245,195 @@ describe('FiltersDownloader', () => {
                 expect(scope.isDone()).toBe(true);
             });
 
+            it('rejects a target whose username contains an at sign and redacts it', async () => {
+                const usernameWithAtSign = 'email@example.com';
+                const secretPassword = 'S3cretPwd';
+                const target = `${usernameWithAtSign}:${secretPassword}@host/inc.txt`;
+                const scope = nock(host)
+                    .get(`${parentDirectory}/${target}`)
+                    .reply(200, '||included.com^');
+
+                const error = await FiltersDownloader.resolveIncludes(
+                    ['rule1', `!#include ${target}`],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Invalid !#include target');
+                expect((error as Error).message).toContain('!#include host/inc.txt');
+                expect((error as Error).message).toContain('Context:');
+
+                const chainText = getErrorChainText(error);
+                expect(chainText).not.toContain(usernameWithAtSign);
+                expect(chainText).not.toContain(secretPassword);
+                expect(scope.isDone()).toBe(false);
+            });
+
+            it('rejects a target with an at sign in the username before the password separator', async () => {
+                const usernameWithAtSign = 'report@example.org';
+                const secretPassword = 'notes';
+                const target = `${usernameWithAtSign}:${secretPassword}@2x.txt`;
+                const scope = nock(host)
+                    .get(`${parentDirectory}/${target}`)
+                    .reply(200, '||included.com^');
+
+                const error = await FiltersDownloader.resolveIncludes(
+                    [`!#include ${target}`],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Invalid !#include target');
+                expect((error as Error).message).toContain('!#include 2x.txt');
+
+                const chainText = getErrorChainText(error);
+                expect(chainText).not.toContain(usernameWithAtSign);
+                expect(chainText).not.toContain(secretPassword);
+                expect(scope.isDone()).toBe(false);
+            });
+
+            it('rejects a target whose username contains an at sign and a password contains a space', async () => {
+                const usernameWithAtSign = 'email@example.com';
+                const passwordWithSpace = 'S3 cretPwd';
+                const target = `${usernameWithAtSign}:${passwordWithSpace}@host/inc.txt`;
+                const scope = nock(host)
+                    .get(`${parentDirectory}/${target}`)
+                    .reply(200, '||included.com^');
+
+                const error = await FiltersDownloader.resolveIncludes(
+                    [`!#include ${target}`],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Invalid !#include target');
+                expect((error as Error).message).toContain('!#include host/inc.txt');
+
+                const chainText = getErrorChainText(error);
+                expect(chainText).not.toContain(usernameWithAtSign);
+                expect(chainText).not.toContain(passwordWithSpace);
+                expect(chainText).not.toContain('cretPwd');
+                expect(scope.isDone()).toBe(false);
+            });
+
+            it('rejects a target whose username contains an at sign and a password starts with a space', async () => {
+                const usernameWithAtSign = 'email@example.com';
+                const passwordWithLeadingSpace = ' S3cretPwd';
+                const target = `${usernameWithAtSign}:${passwordWithLeadingSpace}@host/inc.txt`;
+                const scope = nock(host)
+                    .get(`${parentDirectory}/${target}`)
+                    .reply(200, '||included.com^');
+
+                const error = await FiltersDownloader.resolveIncludes(
+                    [`!#include ${target}`],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Invalid !#include target');
+                expect((error as Error).message).toContain('!#include host/inc.txt');
+
+                const chainText = getErrorChainText(error);
+                expect(chainText).not.toContain(usernameWithAtSign);
+                expect(chainText).not.toContain(passwordWithLeadingSpace.trim());
+                expect(scope.isDone()).toBe(false);
+            });
+
+            it('rejects a target whose username contains an at sign and a password contains a hash sign', async () => {
+                const usernameWithAtSign = 'email@example.com';
+                const secretPassword = '2024#Secret1';
+                const target = `${usernameWithAtSign}:${secretPassword}@example.org/filter.txt`;
+                const scope = nock(host)
+                    .get(`${parentDirectory}/${target}`)
+                    .reply(200, '||included.com^');
+
+                const error = await FiltersDownloader.resolveIncludes(
+                    [`!#include ${target}`],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Invalid !#include target');
+                expect((error as Error).message).toContain('!#include example.org/filter.txt');
+
+                const chainText = getErrorChainText(error);
+                expect(chainText).not.toContain(usernameWithAtSign);
+                expect(chainText).not.toContain(secretPassword);
+                expect(chainText).not.toContain('Secret1');
+                expect(scope.isDone()).toBe(false);
+            });
+
+            it('rejects a host-like username and a digit-first password and redacts it', async () => {
+                const hostLikeUsername = 'first.last';
+                const secretPassword = '2024#Secret1';
+                const target = `${hostLikeUsername}:${secretPassword}@host/inc.txt`;
+                const scope = nock(host)
+                    .get(`${parentDirectory}/${target}`)
+                    .reply(200, '||included.com^');
+
+                const error = await FiltersDownloader.resolveIncludes(
+                    ['rule1', `!#include ${target}`],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Invalid !#include target');
+                expect((error as Error).message).toContain('!#include host/inc.txt');
+                expect((error as Error).message).toContain('Context:');
+
+                const chainText = getErrorChainText(error);
+                expect(chainText).not.toContain(hostLikeUsername);
+                expect(chainText).not.toContain(secretPassword);
+                expect(chainText).not.toContain('Secret1');
+                expect(scope.isDone()).toBe(false);
+            });
+
+            it('redacts a username with an at sign in a later error context', async () => {
+                const usernameWithAtSign = 'email@example.com';
+                const secretPassword = 'S3cretPwd';
+                const target = `${usernameWithAtSign}:${secretPassword}@example.org/other.txt`;
+                let error: unknown;
+
+                try {
+                    await FiltersDownloader.compile(
+                        [`!#include ${target}`, '!#endif'],
+                        undefined,
+                        FilterCompilerConditionsConstants,
+                    );
+                } catch (e: unknown) {
+                    error = e;
+                }
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Context:');
+                expect((error as Error).message).toContain('!#include example.org/other.txt');
+
+                const chainText = getErrorChainText(error);
+                expect(chainText).not.toContain(usernameWithAtSign);
+                expect(chainText).not.toContain(secretPassword);
+            });
+
+            it('keeps a local path whose file name contains an at sign', async () => {
+                await withTempDirectory(async (directory) => {
+                    const fileName = 'user@example.txt';
+                    await fs.writeFile(path.join(directory, fileName), '||included.com^');
+
+                    const filter = await FiltersDownloader.resolveIncludes(
+                        [`!#include ${fileName}`],
+                        directory,
+                        FilterCompilerConditionsConstants,
+                    );
+
+                    expect(filter).toEqual(['||included.com^']);
+                });
+            });
+
             it('keeps an at sign without a userinfo colon as a path', async () => {
                 const scope = nock(host)
                     .get(`${parentDirectory}/file@2x.txt`)
@@ -1260,20 +1449,26 @@ describe('FiltersDownloader', () => {
                 expect(scope.isDone()).toBe(true);
             });
 
-            it('keeps an at sign before a later colon in the first segment as a path', async () => {
+            it('rejects an at sign before a later colon in the first segment and redacts it', async () => {
                 const target = 'a@b:c@d.txt';
                 const scope = nock(host)
                     .get(`${parentDirectory}/${target}`)
                     .reply(200, '||included.com^', { 'Content-Type': 'text/plain' });
 
-                const filter = await FiltersDownloader.resolveIncludes(
+                const error = await FiltersDownloader.resolveIncludes(
                     [`!#include ${target}`],
                     `${host}${parentDirectory}`,
                     FilterCompilerConditionsConstants,
-                );
+                ).catch((e: Error) => e);
 
-                expect(filter).toEqual(['||included.com^']);
-                expect(scope.isDone()).toBe(true);
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Invalid !#include target');
+                expect((error as Error).message).toContain('!#include d.txt');
+
+                const chainText = getErrorChainText(error);
+                expect(chainText).not.toContain('a@b');
+                expect(chainText).not.toContain('c@d');
+                expect(scope.isDone()).toBe(false);
             });
 
             it('resolves a target whose query contains a userinfo shape', async () => {
@@ -1289,6 +1484,24 @@ describe('FiltersDownloader', () => {
                 );
 
                 expect(filter).toEqual(['||included.com^']);
+                expect(scope.isDone()).toBe(true);
+            });
+
+            it('keeps a path at sign when the query has a colon and an at sign', async () => {
+                const target = 'file@2x.txt?u=a:b@c';
+                const scope = nock(host)
+                    .get(`${parentDirectory}/${target}`)
+                    .reply(404);
+
+                const error = await FiltersDownloader.resolveIncludes(
+                    [`!#include ${target}`],
+                    `${host}${parentDirectory}`,
+                    FilterCompilerConditionsConstants,
+                ).catch((e: Error) => e);
+
+                expect(error).toBeInstanceOf(Error);
+                expect((error as Error).message).toContain('Failed to resolve the include directive');
+                expect(getErrorChainText(error)).toContain(`!#include ${target}`);
                 expect(scope.isDone()).toBe(true);
             });
 

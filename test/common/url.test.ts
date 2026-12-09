@@ -5,6 +5,7 @@ import {
     redactErrorCredentials,
     redactUrlCredentials,
     serializeUrlWithExplicitPort,
+    startsWithUserinfo,
     stripKnownUrlCredentials,
     stripUrlCredentials,
 } from '../../src/common/url';
@@ -725,9 +726,49 @@ describe('stripUrlCredentials with isSchemaless', () => {
             expected: '',
         },
         {
+            name: 'a scheme-less username that contains an at sign',
+            value: 'email@example.com:secret@host/inc.txt',
+            expected: 'host/inc.txt',
+        },
+        {
+            name: 'a scheme-less path with an at sign before the password separator',
+            value: 'filters/user@example.com:pass@2x.png',
+            expected: 'filters/2x.png',
+        },
+        {
             name: 'a digit-first password',
             value: 'admin:2024#Secret1@example.org/filter.txt',
             expected: 'example.org/filter.txt',
+        },
+        {
+            name: 'a digit-first password and a username that contains an at sign',
+            value: 'email@example.com:2024#Secret1@example.org/filter.txt',
+            expected: 'example.org/filter.txt',
+        },
+        {
+            name: 'a host-like username and a digit-first password',
+            value: 'first.last:2024#Secret1@host/inc.txt',
+            expected: 'host/inc.txt',
+        },
+        {
+            name: 'a host-like username and a digit-first password after a query mark',
+            value: 'first.last:2024?Secret1@host/inc.txt',
+            expected: 'host/inc.txt',
+        },
+        {
+            name: 'an at sign in the query after an ordinary userinfo',
+            value: 'user:pass@example.org?x=a:b@c',
+            expected: 'example.org?x=a:b@c',
+        },
+        {
+            name: 'an at sign in the query after a username that contains an at sign',
+            value: 'email@example.com:secret@host?x=a:b@c',
+            expected: 'host?x=a:b@c',
+        },
+        {
+            name: 'a password with a space and a username that contains an at sign',
+            value: 'email@example.com:S3 cretPwd@host/inc.txt',
+            expected: 'host/inc.txt',
         },
         {
             name: 'a digit-first password with a slash',
@@ -885,6 +926,12 @@ describe('stripUrlCredentials with isSchemaless', () => {
             value: 'Error: contact admin@example.org/list.txt',
         },
         {
+            // A username that contains an at sign does not change the rule: a
+            // password that starts with a space stays ambiguous with prose.
+            name: 'a colon and a space after a username that contains an at sign',
+            value: 'email@example.com: S3cretPwd@host/inc.txt',
+        },
+        {
             // A password with a raw separator has no property that tells it
             // apart from a path segment, so only the `#` or `?` form of a
             // malformed password is redacted.
@@ -914,6 +961,14 @@ describe('stripUrlCredentials with isSchemaless', () => {
         {
             name: 'a valid url with a path after a single-label host and a port',
             value: 'https://myhost:8080/path?email=user@example.com',
+        },
+        {
+            name: 'a path at sign with a colon and an at sign in the query',
+            value: 'file@2x.txt?u=a:b@c',
+        },
+        {
+            name: 'a path at sign with a colon and an at sign in the fragment',
+            value: 'file@2x.txt#a:b@c',
         },
         {
             name: 'a rule without credentials',
@@ -1145,6 +1200,68 @@ const REDACT_CASES = [
     },
 ];
 
+describe('startsWithUserinfo', () => {
+    it.each([
+        {
+            name: 'a username that contains an at sign',
+            value: 'email@example.com:secret@host/inc.txt',
+            expected: true,
+        },
+        {
+            name: 'an at sign in the username before the password separator',
+            value: 'report@example.org:notes@2x.txt',
+            expected: true,
+        },
+        {
+            name: 'a regular userinfo',
+            value: 'user:pass@example.org/filter.txt',
+            expected: true,
+        },
+        {
+            name: 'a local path with an at sign',
+            value: 'filters/user@example.txt',
+            expected: false,
+        },
+        {
+            name: 'a local path with a colon after the at sign',
+            value: 'user@example.com:file.txt',
+            expected: false,
+        },
+        {
+            name: 'a colon and an at sign in the query after a path at sign',
+            value: 'file@2x.txt?u=a:b@c',
+            expected: false,
+        },
+        {
+            name: 'a colon and an at sign in the fragment after a path at sign',
+            value: 'file@2x.txt#a:b@c',
+            expected: false,
+        },
+        {
+            name: 'a malformed password whose fragment follows the colon',
+            value: 'admin:2024#Secret1@example.org/filter.txt',
+            expected: true,
+        },
+        {
+            name: 'a malformed password and a username that contains an at sign',
+            value: 'email@example.com:2024#Secret1@example.org/filter.txt',
+            expected: true,
+        },
+        {
+            name: 'a username that looks like a host with a port and a digit-first password',
+            value: 'first.last:2024#Secret1@host/inc.txt',
+            expected: true,
+        },
+        {
+            name: 'a value without an at sign',
+            value: 'user:pass',
+            expected: false,
+        },
+    ])('returns $expected for $name', ({ value, expected }) => {
+        expect(startsWithUserinfo(value)).toBe(expected);
+    });
+});
+
 describe('stripKnownUrlCredentials', () => {
     it.each([
         {
@@ -1191,6 +1308,46 @@ describe('stripKnownUrlCredentials', () => {
             name: 'an absolute windows path',
             value: 'C:\\filters\\user:pass@example.org\\missing.txt',
             expected: 'C:\\filters\\example.org\\missing.txt',
+        },
+        {
+            name: 'a scheme-less username that contains an at sign',
+            value: 'email@example.com:secret@host/inc.txt',
+            expected: 'host/inc.txt',
+        },
+        {
+            name: 'a scheme-less username that contains an at sign and a password with a space',
+            value: 'email@example.com:S3 cretPwd@host/inc.txt',
+            expected: 'host/inc.txt',
+        },
+        {
+            name: 'a scheme-less username that contains an at sign and a password that starts with a space',
+            value: 'email@example.com: S3cretPwd@host/inc.txt',
+            expected: 'host/inc.txt',
+        },
+        {
+            name: 'a scheme-less username that contains an at sign and a digit-first password',
+            value: 'email@example.com:2024#Secret1@example.org/filter.txt',
+            expected: 'example.org/filter.txt',
+        },
+        {
+            name: 'a host-like username and a digit-first password',
+            value: 'first.last:2024#Secret1@host/inc.txt',
+            expected: 'host/inc.txt',
+        },
+        {
+            name: 'a host-like username and a digit-first password after a query mark',
+            value: 'first.last:2024?Secret1@host/inc.txt',
+            expected: 'host/inc.txt',
+        },
+        {
+            name: 'an at sign in the query after a username that contains an at sign',
+            value: 'email@example.com:secret@host?x=a:b@c',
+            expected: 'host?x=a:b@c',
+        },
+        {
+            name: 'a path segment with an at sign before the password separator',
+            value: 'filters/user@example.com:pass@2x.png',
+            expected: 'filters/2x.png',
         },
         {
             name: 'a url with a one-letter username',
@@ -1316,8 +1473,20 @@ describe('stripKnownUrlCredentials', () => {
             value: 'https://example.org/dir/user@file.txt',
         },
         {
+            name: 'a local path with an at sign and no userinfo colon',
+            value: 'filters/user@example.txt',
+        },
+        {
             name: 'a url with a password-looking value in the query',
             value: 'https://example.org/?q=user:pass@',
+        },
+        {
+            name: 'a local path with an at sign and a userinfo shape in the query',
+            value: 'filters/file@2x.txt?u=a:b@c',
+        },
+        {
+            name: 'a local path with an at sign and a userinfo shape in the fragment',
+            value: 'filters/file@2x.txt#a:b@c',
         },
         {
             name: 'a path at sign followed by a query userinfo',
@@ -1370,8 +1539,9 @@ describe('stripKnownUrlCredentials', () => {
         // The scheme-less form exercises the suffix scan: the only at sign is
         // at the end, so no digit-first candidate can be accepted.
         const schemeLessValue = `${segments}@`;
-        // A second scheme-less form puts an at sign in every segment. The
-        // tail after each first at sign is `/`, which cannot start a host.
+        // A second scheme-less form puts an at sign in every segment. Each
+        // segment starts a userinfo that ends at its at sign, so the scan
+        // removes the userinfo and keeps the segment separator.
         const segmentsWithAtSign = 'a:1?@/'.repeat(20000);
 
         const startedAt = performance.now();
@@ -1385,7 +1555,7 @@ describe('stripKnownUrlCredentials', () => {
         // a slow CI runner.
         expect(result).toBe(value);
         expect(schemeLessResult).toBe(schemeLessValue);
-        expect(resultWithAtSign).toBe(segmentsWithAtSign);
+        expect(resultWithAtSign).toBe('/'.repeat(20000));
         expect(elapsed).toBeLessThan(1000);
     }, 10000);
 
@@ -1418,16 +1588,17 @@ describe('stripKnownUrlCredentials', () => {
         expect(elapsed).toBeLessThan(1000);
     }, 10000);
 
-    it('keeps a 20000-segment digit-first-at path unchanged in linear time', () => {
+    it('redacts a 20000-segment digit-first-at path in linear time', () => {
         const value = 'a:1?@/'.repeat(20000);
 
         const startedAt = performance.now();
         const result = stripKnownUrlCredentials(value);
         const elapsed = performance.now() - startedAt;
 
-        // Every at sign is followed by a separator, so no segment can start a
-        // userinfo. The scan must not parse the suffix for every segment.
-        expect(result).toBe(value);
+        // Every segment starts a userinfo that ends at its at sign, so the
+        // scan removes each userinfo and keeps the segment separator. The scan
+        // must not parse the suffix for every segment.
+        expect(result).toBe('/'.repeat(20000));
         expect(elapsed).toBeLessThan(1000);
     }, 10000);
 

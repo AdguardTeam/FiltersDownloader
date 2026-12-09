@@ -254,17 +254,20 @@ interface IFiltersDownloader {
  * Checks whether a scheme-less include target starts with a userinfo
  * component, for example `user:pass@example.org`.
  *
- * An absolute URL is a valid target and keeps its userinfo. The query and the
- * fragment are not part of the path, so their colons and at signs are ignored.
- * Both `/` and `\` separate path segments here. Only the first non-empty path
- * segment is checked, so a colon in a later segment, for example
+ * An absolute URL is a valid target and keeps its userinfo. Both `/` and `\`
+ * separate path segments here. Only the first non-empty path segment is
+ * checked, so a colon in a later segment, for example
  * `sub/file:name@2x.txt`, stays a path. Inside that segment a colon must come
- * before the first at sign. A drive-absolute path such as
- * `C:\filters\include.txt` stays a path, because its first segment is the
- * drive prefix and has no at sign. The check is deliberately stricter than
- * the credential redaction: a target that this guard treats as a path can
- * still be shortened in display text when its userinfo-shaped segment is
- * redacted.
+ * before the last at sign, because a username can contain an at sign, as in
+ * `email@example.com:secret@example.org`. A colon that follows the first `?`
+ * or `#` does not start userinfo, so `file@2x.txt?u=a:b@c` stays a path. A
+ * password can contain `?` or `#`, so a colon before the last at sign is still
+ * userinfo, for example
+ * `email@example.com:2024#Secret1@example.org/filter.txt`. A drive-absolute
+ * path such as `C:\filters\include.txt` stays a path, because its first
+ * segment is the drive prefix and has no at sign. The check uses the same
+ * function as the credential redaction, so the rejection and the redaction
+ * cannot drift apart.
  *
  * @param target Include target.
  *
@@ -275,7 +278,7 @@ const isSchemalessUserinfoTarget = (target: string): boolean => {
         return false;
     }
 
-    const path = target.replace(/[?#].*$/, '').replace(/\\/g, '/');
+    const path = target.replace(/\\/g, '/');
     const firstSegment = path.split('/').find((segment) => segment !== '');
 
     if (firstSegment === undefined) {
