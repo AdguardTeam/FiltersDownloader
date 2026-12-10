@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import {
     redactErrorCredentials,
     resolveIncludePath,
+    stripKnownUrlCredentials,
     stripUrlCredentials,
 } from '../src';
 import {
     redactErrorCredentials as redactErrorCredentialsBrowser,
     resolveIncludePath as resolveIncludePathBrowser,
+    stripKnownUrlCredentials as stripKnownUrlCredentialsBrowser,
     stripUrlCredentials as stripUrlCredentialsBrowser,
 } from '../src/index.browser';
 
@@ -32,6 +34,16 @@ describe('public exports', () => {
             .toBe('sub/example.org/filter.txt');
     });
 
+    it('exports stripKnownUrlCredentials from the Node.js entry point', () => {
+        expect(stripKnownUrlCredentials('https://origin.example/dir/user:pass@example.net/x.txt'))
+            .toBe('https://origin.example/dir/example.net/x.txt');
+    });
+
+    it('exports stripKnownUrlCredentials from the browser entry point', () => {
+        expect(stripKnownUrlCredentialsBrowser('https://origin.example/dir/user@name:pass@example.net/x.txt'))
+            .toBe('https://origin.example/dir/example.net/x.txt');
+    });
+
     it('exports redactErrorCredentials from the Node.js entry point', () => {
         const error = new Error('Failed: https://user:secret@example.org/filter.txt');
 
@@ -47,6 +59,15 @@ describe('public exports', () => {
         redactErrorCredentials(error, knownUrl);
 
         expect(error.message).toBe('Failed: https://example.org/filter.txt');
+    });
+
+    it('redacts a path userinfo of a known url', () => {
+        const knownUrl = 'https://origin.example/dir/user@name:pass@example.net/x.txt';
+        const error = new Error(`Failed: ${knownUrl}`);
+
+        redactErrorCredentials(error, knownUrl);
+
+        expect(error.message).toBe('Failed: https://origin.example/dir/example.net/x.txt');
     });
 
     it('exports redactErrorCredentials from the browser entry point', () => {

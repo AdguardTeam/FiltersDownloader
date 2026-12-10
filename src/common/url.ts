@@ -511,6 +511,45 @@ const getUrlCandidate = (text: string, offset: number): string => {
 };
 
 /**
+ * Matches a character that ends a host tail: a URL delimiter, whitespace, or a
+ * quote.
+ */
+const HOST_TAIL_END_REGEXP = /[/\\?#\s<>'"]/g;
+
+/**
+ * Matches a URL delimiter that can follow a host.
+ */
+const HOST_TAIL_DELIMITER_REGEXP = /[/\\?#]/;
+
+/**
+ * Returns the host tail that starts at the given position in a text.
+ *
+ * The tail ends at the first URL delimiter, whitespace, or quote. A delimiter
+ * is kept, so a single-label host that is followed by a path, a query, or a
+ * fragment stays recognizable. The scan stops at the first delimiter, so it
+ * does not walk a long path for every userinfo candidate.
+ *
+ * @param text Text that contains a URL.
+ * @param offset Offset of the host in the text.
+ *
+ * @returns Host tail.
+ */
+const getHostTail = (text: string, offset: number): string => {
+    HOST_TAIL_END_REGEXP.lastIndex = offset;
+    const match = HOST_TAIL_END_REGEXP.exec(text);
+
+    if (match === null) {
+        return text.slice(offset);
+    }
+
+    const end = HOST_TAIL_DELIMITER_REGEXP.test(match[0])
+        ? match.index + 1
+        : match.index;
+
+    return text.slice(offset, end);
+};
+
+/**
  * Separator of a leak-safe digit-first userinfo.
  */
 interface DigitFirstSeparator {
@@ -551,12 +590,16 @@ const getDigitFirstSeparator = (
 ): DigitFirstSeparator | undefined => {
     const firstEnd = offset + match[0].length;
     const firstUserinfo = match[2];
-    const firstTail = getUrlCandidate(text, firstEnd);
 
-    if (!isDigitFirstMalformedUserinfo(firstUserinfo, firstTail)) {
+    // The tail check only reads the start of the tail, up to the first URL
+    // delimiter. Bound the tail before the full token scan, so a candidate
+    // whose tail cannot be a host is rejected without walking the rest of a
+    // long path.
+    if (!isDigitFirstMalformedUserinfo(firstUserinfo, getHostTail(text, firstEnd))) {
         return undefined;
     }
 
+    const firstTail = getUrlCandidate(text, firstEnd);
     const lastAtSignIndex = firstTail.lastIndexOf('@');
 
     if (lastAtSignIndex !== -1) {
@@ -672,7 +715,7 @@ const parseUrlCredentialsAt = (
             // `http://admin:#Secret1@localhost/f.txt`. The tail is read from
             // the text to recognize a single-label host with a path, query,
             // fragment, or at the end of the value.
-            const tail = getUrlCandidate(text, offset + broadMatch[0].length);
+            const tail = getHostTail(text, offset + broadMatch[0].length);
             const isMalformedUserinfo = isMalformedUserinfoForm(userinfo, tail);
 
             if (candidateParsedUrl === undefined) {
@@ -757,7 +800,7 @@ const parseUrlCredentialsAt = (
         };
     }
 
-    const tail = getUrlCandidate(text, end);
+    const tail = getHostTail(text, end);
 
     if (
         !isMalformedUserinfoForm(userinfo, tail)
@@ -940,24 +983,39 @@ const SCHEME_WITH_SLASHES_REGEXP = /^[a-z][a-z0-9+.-]+:[\\/]/i;
 /**
  * Checks that a value can start with a userinfo component.
  *
- * A userinfo component has a colon between the username and the password. A
- * scheme-less value can be a local path whose file name contains an at sign,
- * for example `filters/user@example.txt`. The URL parser removes that at sign
- * as a username when a scheme is present, so the scheme-less pass must not try
- * such a value.
+ * A userinfo component has a colon between the username and the password. The
+ * username can contain an at sign, as in
+ * `email@example.com:secret@example.org`, so the last at sign separates the
+ * userinfo from the host. A scheme-less value can be a local path whose file
+ * name contains an at sign, for example `filters/user@example.txt`. The URL
+ * parser removes that at sign as a username when a scheme is present, so the
+ * scheme-less pass must not try such a value.
  *
- * The include target guard uses the same check, so the rejection and the
- * credential redaction cannot drift apart.
+ * The query and the fragment are not part of the scheme-less userinfo here.
+ * A colon after the first `?` or `#` does not start a userinfo component, so
+ * an at sign in the path stays a path. The malformed-password form whose `#`
+ * or `?` follows the colon, for example
+ * `admin:2024#Secret1@example.org/filter.txt`, is still userinfo.
+ *
+ * The include target guard and the credential redaction use this check, so the
+ * rejection and the redaction cannot drift apart.
  *
  * @param value Value that is parsed with a placeholder scheme.
  *
- * @returns `true` if a colon precedes an at sign.
+ * @returns `true` if a colon before the first `?` or `#` precedes the last at
+ * sign.
  */
 export const startsWithUserinfo = (value: string): boolean => {
     const colonIndex = value.indexOf(':');
-    const atSignIndex = value.indexOf('@');
+    const atSignIndex = value.lastIndexOf('@');
 
-    return colonIndex !== -1 && atSignIndex !== -1 && colonIndex < atSignIndex;
+    if (colonIndex === -1 || atSignIndex === -1 || colonIndex > atSignIndex) {
+        return false;
+    }
+
+    const delimiterIndex = value.search(/[?#]/);
+
+    return delimiterIndex === -1 || colonIndex < delimiterIndex;
 };
 
 /**
@@ -971,78 +1029,223 @@ export const startsWithUserinfo = (value: string): boolean => {
 const WINDOWS_DRIVE_PREFIX_REGEXP = /^[a-zA-Z]:[\\/]/;
 
 /**
- * Returns the offsets at which a userinfo component can start in a value
- * without a scheme.
- *
- * The value can start with the userinfo, as in
- * `user:pass@example.org/filter.txt`, or a path can precede it, as in
- * `sub/user:pass@example.org/filter.txt`. The offsets are the start and every
- * position after a slash or a backslash, and the URL parser decides whether a
- * suffix has userinfo.
- *
- * A password that contains a raw slash or backslash, for example
- * `user:pa/ss@example.org/x.txt`, has no property that tells it apart from a
- * path segment, so it stays unchanged. The scheme-aware pass still handles the
- * malformed form whose `#` or `?` precedes the separator, for example
- * `admin:2024#Se/cret@example.org/filter.txt`, because the parser reads the
- * rest of the value as a fragment or a query.
- *
- * An absolute Windows drive can look like a userinfo component, as in
- * `C:\user@file.txt`. A scheme needs at least two characters, and the same
- * rule applies to a one-letter scheme here, so the prefix is not a candidate
- * for userinfo. The callers still check the rest of the value, so a userinfo
- * after the drive prefix is removed. A drive-relative path has no separator
- * and cannot be told apart from a one-letter username, so it is redacted.
- *
- * @param value Value without a scheme.
- *
- * @returns Offsets from the start to the end of the value.
+ * Matches a character that starts the query or the fragment of a scheme-less
+ * value.
  */
-const getUserinfoStartOffsets = (value: string): number[] => {
-    const drivePrefix = WINDOWS_DRIVE_PREFIX_REGEXP.exec(value)?.[0] ?? '';
-    const offsets = [drivePrefix.length];
+const PATH_END_REGEXP = /[?#]/;
 
-    for (let index = 0; index < value.length; index += 1) {
-        if (value[index] === '/' || value[index] === '\\') {
-            offsets.push(index + 1);
-        }
+/**
+ * Matches whitespace in a scheme-less value.
+ */
+const WHITESPACE_REGEXP = /\s/;
+
+/**
+ * Matches a character that separates path segments in a scheme-less value.
+ */
+const PATH_SEPARATOR_REGEXP = /[/\\]/;
+
+/**
+ * Returns the offset of the at sign that separates the userinfo from the host
+ * in a scheme-less path segment.
+ *
+ * The query and the fragment are not part of the userinfo. The last at sign
+ * before the first `?` or `#` separates the userinfo when it comes after the
+ * colon, for example `email@example.com:secret@host?x=a@b`. When that at sign
+ * comes before the colon, or the `?` or `#` comes first, the character belongs
+ * to the password and the separator is the last at sign of the segment, for
+ * example `first.last:2024#Secret1@host`.
+ *
+ * @param segment Scheme-less path segment.
+ *
+ * @returns Offset of the separating at sign, or `-1` if the segment does not
+ * start with userinfo.
+ */
+const getSegmentAtSignIndex = (segment: string): number => {
+    if (!startsWithUserinfo(segment)) {
+        return -1;
     }
 
-    return offsets;
+    const colonIndex = segment.indexOf(':');
+    const delimiterIndex = segment.search(PATH_END_REGEXP);
+    const authorityEnd = delimiterIndex === -1 ? segment.length : delimiterIndex;
+    const authorityAtSignIndex = segment
+        .slice(0, authorityEnd)
+        .lastIndexOf('@');
+
+    // The at sign before the delimiter can be the one in the username, which
+    // is before the colon. It is not the separator then, so the delimiter
+    // belongs to the password.
+    return authorityAtSignIndex > colonIndex
+        ? authorityAtSignIndex
+        : segment.lastIndexOf('@');
 };
 
 /**
- * Removes the userinfo component from a scheme-less value at the given offset.
+ * Finds the end of the userinfo component that starts at the given offset in a
+ * scheme-less value.
+ *
+ * The function is used for a segment that contains the first `?` or `#`, where
+ * a malformed password can contain that character before the at sign. The
+ * scheme-aware leak-safe pass identifies the at sign, including the case where
+ * the password contains a separator and the at sign is in a later segment.
+ *
+ * A username that looks like a host with a port, for example
+ * `first.last:2024#Secret1@host`, has no userinfo for the parser: the part
+ * before the colon has a dot. The first path segment then gives the separator
+ * through {@link getSegmentAtSignIndex}, the same rule as
+ * {@link startsWithUserinfo}.
  *
  * @param value Value without a scheme.
  * @param offset Offset at which a userinfo component can start.
  *
- * @returns Value without the userinfo component, or `undefined` if the offset
- * has no userinfo.
+ * @returns Offset after the at sign, or `undefined` if the offset has no
+ * userinfo.
  */
-const stripUserinfoAt = (value: string, offset: number): string | undefined => {
-    const candidate = value.slice(offset);
+const getUserinfoEnd = (value: string, offset: number): number | undefined => {
+    const colonIndex = value.indexOf(':', offset);
+    const atSignIndex = value.lastIndexOf('@');
 
-    if (!startsWithUserinfo(candidate)) {
+    if (colonIndex === -1 || atSignIndex < offset || colonIndex >= atSignIndex) {
         return undefined;
+    }
+
+    const candidate = value.slice(offset);
+    const segmentEnd = candidate.search(PATH_SEPARATOR_REGEXP);
+    const firstSegment = segmentEnd === -1 ? candidate : candidate.slice(0, segmentEnd);
+    const atSignIndexInSegment = getSegmentAtSignIndex(firstSegment);
+
+    if (atSignIndexInSegment !== -1) {
+        return offset + atSignIndexInSegment + 1;
     }
 
     const valueWithPlaceholder = `${STRIP_CREDENTIALS_PLACEHOLDER}${candidate}`;
-    const strippedValue = stripUrlCredentialsWithScheme(valueWithPlaceholder);
+    const parsedUrl = parseUrlCredentialsAt(valueWithPlaceholder, 0, true);
 
-    if (strippedValue === valueWithPlaceholder) {
+    if (parsedUrl === undefined) {
         return undefined;
     }
 
-    return `${value.slice(0, offset)}${strippedValue.slice(STRIP_CREDENTIALS_PLACEHOLDER.length)}`;
+    return offset + parsedUrl.end - STRIP_CREDENTIALS_PLACEHOLDER.length;
+};
+
+/**
+ * Removes the userinfo component from a scheme-less value.
+ *
+ * The function scans the path before the query or the fragment segment by
+ * segment. A userinfo component can start only at the beginning of a path
+ * segment, and the last at sign of a segment is the separator, so a Basic-auth
+ * username can contain an at sign, for example `user@name:pass@example.org`. A
+ * segment without a userinfo colon before its at sign, for example
+ * `filters/user@example.txt`, stays unchanged.
+ *
+ * A password that contains a raw slash or backslash, for example
+ * `user:pa/ss@example.org/x.txt`, has no property that tells it apart from a
+ * path segment, so it stays unchanged. The same segment is parsed with the
+ * scheme-aware pass when its `?` or `#` is part of the password, for example
+ * `admin:2024#Se/cret@example.org/filter.txt`.
+ *
+ * An at sign in the query or the fragment is not a userinfo separator, so the
+ * scan stops when the query or the fragment starts. A path with many
+ * separators is read once, so it stays fast.
+ *
+ * An absolute Windows drive can look like a userinfo component, as in
+ * `C:\user@file.txt`. A scheme needs at least two characters, and the same
+ * rule applies to a one-letter scheme here, so the prefix is not a candidate
+ * for userinfo. The scan starts after the drive prefix. A drive-relative path
+ * has no separator and cannot be told apart from a one-letter username, so it
+ * is redacted.
+ *
+ * @param value Value without a scheme.
+ *
+ * @returns Value without the userinfo components.
+ */
+const stripSchemalessPathCredentials = (value: string): string => {
+    if (!value.includes('@')) {
+        return value;
+    }
+
+    const drivePrefixLength = WINDOWS_DRIVE_PREFIX_REGEXP.exec(value)?.[0].length ?? 0;
+    const parts: string[] = [];
+    let copiedIndex = 0;
+    let offset = drivePrefixLength;
+
+    while (offset < value.length) {
+        let segmentEnd = offset;
+
+        while (segmentEnd < value.length && value[segmentEnd] !== '/' && value[segmentEnd] !== '\\') {
+            segmentEnd += 1;
+        }
+
+        const segment = value.slice(offset, segmentEnd);
+        const pathEndIndex = segment.search(PATH_END_REGEXP);
+        const pathSegment = pathEndIndex === -1 ? segment : segment.slice(0, pathEndIndex);
+        const pathSegmentAtSignIndex = getSegmentAtSignIndex(pathSegment);
+
+        if (pathSegmentAtSignIndex !== -1) {
+            parts.push(value.slice(copiedIndex, offset));
+            copiedIndex = offset + pathSegmentAtSignIndex + 1;
+
+            if (pathEndIndex !== -1) {
+                // The rest of this segment is the host, the query, or the
+                // fragment. An at sign there is not a userinfo separator.
+                parts.push(value.slice(copiedIndex));
+
+                return parts.join('');
+            }
+
+            offset = segmentEnd + 1;
+            continue;
+        }
+
+        if (pathEndIndex !== -1) {
+            // The first `?` or `#` starts the query or the fragment, unless it
+            // is part of a password before its at sign. A plain userinfo in
+            // the path part is handled above, so this check covers only a
+            // password that contains the character.
+            const isPasswordCandidate = startsWithUserinfo(segment)
+                || DIGIT_FIRST_USERINFO_REGEXP.test(segment);
+
+            if (isPasswordCandidate) {
+                const userinfoEnd = getUserinfoEnd(value, offset);
+
+                if (userinfoEnd !== undefined) {
+                    // The removed userinfo can span more than one segment when
+                    // the password contains a separator. Continue at the host
+                    // that follows it, so a later path segment is covered too.
+                    parts.push(value.slice(copiedIndex, offset));
+                    copiedIndex = userinfoEnd;
+                    offset = userinfoEnd;
+                    continue;
+                }
+            }
+
+            // The query or the fragment starts here, so its data stays as it
+            // is. The scan does not cross into the query even when a later
+            // part of it looks like a path segment.
+            parts.push(value.slice(copiedIndex));
+
+            return parts.join('');
+        }
+
+        offset = segmentEnd + 1;
+    }
+
+    parts.push(value.slice(copiedIndex));
+
+    return parts.join('');
 };
 
 /**
  * Removes the userinfo component from a value without a scheme.
  *
+ * The value is parsed with the scheme-aware pass first, so a value with a
+ * scheme or a protocol-relative prefix keeps the behavior of that pass. The
+ * remaining scheme-less value is scanned with
+ * {@link stripSchemalessPathCredentials}.
+ *
  * @param value Value without a scheme.
  *
- * @returns Value without the userinfo component.
+ * @returns Value without the userinfo components.
  */
 const stripSchemalessValueCredentials = (value: string): string => {
     if (!value.includes('@')) {
@@ -1059,17 +1262,7 @@ const stripSchemalessValueCredentials = (value: string): string => {
         return strippedValue;
     }
 
-    const offsets = getUserinfoStartOffsets(value);
-
-    for (let index = 0; index < offsets.length; index += 1) {
-        const result = stripUserinfoAt(value, offsets[index]);
-
-        if (result !== undefined) {
-            return result;
-        }
-    }
-
-    return strippedValue;
+    return stripSchemalessPathCredentials(value);
 };
 
 /**
@@ -1117,9 +1310,15 @@ const HOST_LOOKAHEAD_SOURCE = String.raw`(?=[^\s/\\?#:]*[.:]|localhost(?:[/\\?#]
  * value that starts with a scheme and two slashes does not match: the prefix
  * group can consume only the first slash, and the username cannot start with
  * the second one. This keeps a real URL's `name:value@` path or query intact.
+ *
+ * The username can contain an at sign, as in
+ * `email@example.com:pa ss@example.org/filter.txt`. The last at sign separates
+ * the userinfo from the host, so the whole `email@example.com:pa ss` part is
+ * removed. The path prefix and the username exclude `?` and `#`, so the match
+ * does not start in the path and cross into the query or the fragment.
  */
 const SCHEMALESS_USERINFO_WITH_SPACE_REGEXP = new RegExp(
-    String.raw`(?<![^\s"'(<])((?:/)?(?:[^/\\\s@]+/)*)([^\s/\\@:]+):(?=\S)[^\s/\\]*(?:\s+[^\s/\\]*)+@`
+    String.raw`(?<![^\s"'(<])((?:/)?(?:[^/\\\s@?#]+/)*)([^\s/\\:?#]+):(?=\S)[^\s/\\]*(?:\s+[^\s/\\]*)+@`
     + HOST_LOOKAHEAD_SOURCE,
     'gi',
 );
@@ -1134,13 +1333,23 @@ const SCHEMALESS_USERINFO_WITH_SPACE_REGEXP = new RegExp(
  *
  * A path separator before the username is accepted, so a Windows path with
  * such a target, for example `C:\filters\user: pa ss@example.org\x.txt`, is
- * covered too.
+ * covered too. The username can contain an at sign, as in
+ * `email@example.com: S3cretPwd@example.org/filter.txt`. The path prefix and
+ * the username exclude `?` and `#`, so the match does not start in the path
+ * and cross into the query or the fragment. A `?` or `#` in the password is
+ * still covered, for example `user: pa#ss@example.org/filter.txt`.
  */
 const SCHEMALESS_USERINFO_WITH_LEADING_SPACE_REGEXP = new RegExp(
-    String.raw`(?<![^\s"'(</\\])((?:[/\\]?)(?:[^/\\\s@]+[/\\])*)([^\s/\\@:]+):\s+[^\s/\\]*(?:\s+[^\s/\\]*)*@`
+    String.raw`(?<![^\s"'(</\\])((?:[/\\]?)(?:[^/\\\s@?#]+[/\\])*)([^\s/\\:?#]+):\s+[^\s/\\]*(?:\s+[^\s/\\]*)*@`
     + HOST_LOOKAHEAD_SOURCE,
     'gi',
 );
+
+/**
+ * Matches a colon followed by whitespace, which the leading-space and the
+ * space-in-password passes require.
+ */
+const COLON_WHITESPACE_REGEXP = /:\s/;
 
 /**
  * Removes a scheme-less userinfo component whose password contains whitespace.
@@ -1149,10 +1358,16 @@ const SCHEMALESS_USERINFO_WITH_LEADING_SPACE_REGEXP = new RegExp(
  *
  * @returns Text without the scheme-less userinfo components.
  */
-const stripSchemalessUserinfo = (text: string): string => text.replace(
-    SCHEMALESS_USERINFO_WITH_SPACE_REGEXP,
-    '$1',
-);
+const stripSchemalessUserinfo = (text: string): string => {
+    // The pattern requires whitespace in the password, so a text without one
+    // cannot match. The check also keeps a long path from being scanned by
+    // the backtracking pattern.
+    if (!WHITESPACE_REGEXP.test(text)) {
+        return text;
+    }
+
+    return text.replace(SCHEMALESS_USERINFO_WITH_SPACE_REGEXP, '$1');
+};
 
 /**
  * Removes the userinfo component from every scheme-less value in a text.
@@ -1187,8 +1402,10 @@ const stripSchemalessTextCredentials = (value: string): string => stripSchemales
  * `sub/example.org/filter.txt`.
  *
  * A value without a password separator, for example
- * `filters/user@example.txt`, stays unchanged. The default `false` keeps the
- * behavior of earlier versions.
+ * `filters/user@example.txt`, stays unchanged. The username can contain an at
+ * sign, for example `email@example.com:secret@example.org/filter.txt`, and the
+ * last at sign is the separator. The default `false` keeps the behavior of
+ * earlier versions.
  *
  * A rule is not a download source. In the scheme-less mode a token that
  * contains a `name:value@` segment is still treated as a credential, so a
@@ -1219,20 +1436,47 @@ export const stripUrlCredentials = (value: string, isSchemaless = false): string
 
 /**
  * Matches the scheme and the authority of a URL, up to its path.
+ *
+ * A scheme can be followed by one or more slashes or backslashes, and the
+ * authority ends at the first slash, backslash, question mark, or hash sign.
+ * A protocol-relative prefix has exactly two slashes or backslashes, so an
+ * extra slash belongs to the path.
+ *
+ * Optional leading whitespace is part of the match, so the path scan still
+ * runs for a value that starts with it.
  */
-const URL_AUTHORITY_REGEXP = /^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/?#]*/i;
+const URL_AUTHORITY_REGEXP = /^\s*(?:[a-z][a-z0-9+.-]*:[/\\]+|[/\\]{2})[^/\\?#]*/i;
 
 /**
  * Removes the userinfo component from a URL or a path that the caller knows is
  * a download source.
  *
+ * This function is part of the public API and is exported from both the
+ * package root and the browser entry point, so a consumer that sanitizes a
+ * resolved download source does not need a local copy. It is also the
+ * function that {@link redactErrorCredentials} uses for a known URL.
+ *
  * {@link stripUrlCredentials} does not scan the path of an absolute URL, so a
  * `name:value@` segment in a path, for example
  * `https://example.org/dir/user:pass@example.net/missing.txt`, stays as it is
- * in that function. This function scans the path too. Such a value is a
- * resolved `!#include` target when the filter has a URL origin: the resolver
- * appends the raw target to the directory URL, and the download error message
- * then contains the segment in its path.
+ * in that function. This function scans the authority and the path that
+ * precede the query or the fragment. Such a value is a resolved `!#include`
+ * target when the filter has a URL origin: the resolver appends the raw target
+ * to the directory URL, and the download error message then contains the
+ * segment in its path.
+ *
+ * The last at sign of a path segment is the userinfo separator, so a Basic-auth
+ * username can contain an at sign, for example
+ * `https://example.org/dir/user@name:pass@example.net/missing.txt`. The
+ * function removes the userinfo from every path segment and from the
+ * authority. The path scan reads each segment once, so a long path with many
+ * separators stays fast. A value with many at signs and no separator is
+ * handled by the scheme-aware pass, whose cost this function does not
+ * guarantee.
+ *
+ * A scheme can be followed by one or more slashes or backslashes, including
+ * `https:/` and `https:\`. Optional leading whitespace stays as it is, and the
+ * path scan still runs after it.
  *
  * Use this function only for a value that the library itself resolved for a
  * download. The display text of an arbitrary rule must stay unchanged, because
@@ -1245,23 +1489,33 @@ const URL_AUTHORITY_REGEXP = /^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/?#]*/i;
  * redact it without shortening prose; it is safe only for a value that is
  * known to be a download source.
  *
- * The path scan runs on the value after the scheme-aware pass, so a URL with
- * credentials in both the authority and the path is covered too.
- *
- * The extra path scan does not include the query or the fragment, so a
- * `name:value@` segment there stays as it is, for example
- * `https://example.org/?q=user:pass@`. The scheme-aware pass still applies to
- * the whole value.
+ * A `name:value@` segment in the query or the fragment stays as it is, for
+ * example `https://example.org/?q=user:pass@`. A password whose space is not
+ * directly after the colon makes the segment ambiguous with query data, so a
+ * scheme-less value can still be shortened there.
  *
  * @param value URL or path that the caller knows is a download source.
  *
  * @returns Value without the userinfo components.
  */
 export const stripKnownUrlCredentials = (value: string): string => {
-    const strippedValue = stripUrlCredentials(
-        value.replace(SCHEMALESS_USERINFO_WITH_LEADING_SPACE_REGEXP, '$1'),
-        true,
-    );
+    // The leading-space pass can see the whole value, but it must not start
+    // in the path and cross into the query or the fragment: a `?` or `#` is
+    // excluded from the pattern's path prefix and username. A match that
+    // starts in the query after a path separator is skipped by its offset. The
+    // pattern requires whitespace after a colon, so a value without one cannot
+    // match. The check also keeps a long path from being scanned by the
+    // backtracking pattern.
+    const pathEndIndex = value.search(PATH_END_REGEXP);
+    const valueToStrip = COLON_WHITESPACE_REGEXP.test(value)
+        ? value.replace(
+            SCHEMALESS_USERINFO_WITH_LEADING_SPACE_REGEXP,
+            (match: string, prefix: string, _username: string, matchIndex: number) => (
+                pathEndIndex !== -1 && matchIndex > pathEndIndex ? match : prefix
+            ),
+        )
+        : value;
+    const strippedValue = stripUrlCredentials(valueToStrip, true);
 
     if (!strippedValue.includes('@')) {
         return strippedValue;
@@ -1285,11 +1539,6 @@ export const stripKnownUrlCredentials = (value: string): string => {
 
     return `${authority}${strippedPathname}${suffix}`;
 };
-
-/**
- * Matches whitespace in a userinfo candidate.
- */
-const WHITESPACE_REGEXP = /\s/;
 
 /**
  * Matches a character that ends the authority of a URL.

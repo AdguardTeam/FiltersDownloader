@@ -14,8 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The library is silent when no logger is passed.
 - The `FiltersDownloaderLogger` type is exported from the package root and the
   browser entry point.
+- `stripKnownUrlCredentials` is exported from the package root and the browser
+  entry point. It redacts a download source URL or path, including credentials
+  in the path and a username that contains `@`.
 
 ### Changed
+
+- `stripUrlCredentials(value, true)` now removes userinfo from every path
+  segment and accepts a username that contains `@`.
 
 ### Deprecated
 
@@ -25,6 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 ### Fixed
+
+- A scheme-less `!#include` target whose first path segment has a userinfo
+  component with `@` in the username, for example
+  `!#include user@example.com:secret@example.org/filter.txt`, now fails, and
+  the error hides the username and the password, including a password that
+  contains a space or a `?` or `#` character.
+- `redactErrorCredentials()` now removes path credentials from a known URL that
+  starts with whitespace.
 
 ### Security
 

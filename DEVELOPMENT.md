@@ -165,12 +165,13 @@ Continuous integration and releases run on GitHub Actions (self-hosted
 `team-extensions` runners) via thin reusable-workflow wrappers in
 `.github/workflows/`:
 
-| Workflow              | Trigger                                                         | Purpose                                                          |
-| --------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `ci.yml`              | `pull_request`, `push` to `master`                              | Lint + test + build; uploads `filters-downloader.tgz`            |
-| `mirror.yml`          | `push` to `master`                                              | Mirror code to the public `AdguardTeam/FiltersDownloader`        |
-| `prepare-release.yml` | `workflow_dispatch` (`tag` input)                               | Open a release-bump PR that finalizes `CHANGELOG.md`             |
-| `publish-release.yml` | `pull_request: closed` on `master`, `workflow_dispatch` (`ref`) | Tag, build, publish to npm (OIDC), mirror, GitHub Release, Slack |
+| Workflow                    | Trigger                                                         | Purpose                                                                                                     |
+| --------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `ci.yml`                    | `pull_request`, `push` to `master`                              | Lint + test + build; uploads `filters-downloader.tgz`                                                       |
+| `mirror.yml`                | `push` to `master`                                              | Mirror code to the public `AdguardTeam/FiltersDownloader`                                                   |
+| `prepare-release.yml`       | `workflow_dispatch` (`tag` input)                               | Open a release-bump PR that finalizes `CHANGELOG.md`                                                        |
+| `publish-release.yml`       | `pull_request: closed` on `master`, `workflow_dispatch` (`ref`) | Tag, build, publish to npm (OIDC), mirror, GitHub Release, Slack                                            |
+| `cleanup-merged-branch.yml` | `pull_request: closed`                                          | Delete the merged PR's head branch unless it matches the keep-list; `delete_branch_on_merge` stays disabled |
 
 The `version` field is **not** stored in `package.json`; it is derived from
 `CHANGELOG.md` and injected at release time by the shared `publish-release.yml` workflow.
