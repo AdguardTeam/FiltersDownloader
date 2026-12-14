@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `stripUrlCredentials()` and `stripKnownUrlCredentials()` no longer slow down
+  quadratically on a value that repeats a scheme-less userinfo shape without
+  separators, for example `user:pass@` repeated.
 - A scheme-less `!#include` target whose first path segment has a userinfo
   component with `@` in the username, for example
   `!#include user@example.com:secret@example.org/filter.txt`, now fails, and
@@ -33,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   starts with whitespace.
 
 ### Security
+
+- `redactErrorCredentials()` and `redactUrlCredentials()` now remove the
+  password from `ftp:`, `ws:`, and `wss:` URLs without slashes.
 
 ## [4.0.0] - 2026-12-08
 

@@ -132,6 +132,13 @@ After completing any code change, verify correctness by following these steps:
    change affects filter directives or their resolution, update the matching
    KnowledgeBase article in the same change.
 
+9. **Check real-world usage before you call a finding a real problem.** When a
+   review finding or an issue depends on a filter-list shape, search the filter
+   sources and metadata in `AdguardTeam/FiltersRegistry` and
+   `AdguardTeam/HostlistsRegistry` for that shape. Record the paths and counts
+   in the review comment or issue. If no real filter list uses the shape, call the
+   finding theoretical, not a real filter-list problem.
+
 ## Code Guidelines
 
 ### Architecture
