@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [4.1.0] - 2026-12-14
+
+### Added
+
 - `stripKnownUrlCredentials` is exported from the package root and the browser
   entry point. It redacts a download source URL or path, including credentials
   in the path and a username that contains `@`.
@@ -17,10 +31,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `stripUrlCredentials(value, true)` now removes userinfo from every path
   segment and accepts a username that contains `@`.
-
-### Deprecated
-
-### Removed
 
 ### Fixed
 
@@ -502,7 +512,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [@adguard/diff-builder]: https://github.com/AdguardTeam/DiffBuilder/blob/master/CHANGELOG.md
 
-[Unreleased]: https://github.com/AdguardTeam/FiltersDownloader/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/AdguardTeam/FiltersDownloader/compare/v4.1.0...HEAD
+[4.1.0]: https://github.com/AdguardTeam/FiltersDownloader/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/AdguardTeam/FiltersDownloader/compare/v4.0.0-beta.0...v4.0.0
 [4.0.0-beta.0]: https://github.com/AdguardTeam/FiltersDownloader/compare/v3.1.1...v4.0.0-beta.0
 [3.1.1]: https://github.com/AdguardTeam/FiltersDownloader/compare/v3.1.0...v3.1.1
