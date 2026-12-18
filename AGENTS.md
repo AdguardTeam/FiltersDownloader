@@ -28,7 +28,7 @@ platform-agnostic core with injected platform-specific file download wrappers.
 | -------------------- | ------------------------------------------------------------------------------------ |
 | Language / Version   | TypeScript 5.3, targeting ESNext                                                     |
 | Runtime              | Node.js — see [DEVELOPMENT.md], modern browsers                                      |
-| Package Manager      | pnpm ≥ 10.33.4, < 11                                                                 |
+| Package Manager      | pnpm >=12.26.0 <13                                                                   |
 | Bundler              | Rollup 4 with `@rollup/plugin-typescript`                                            |
 | Primary Dependencies | `@adguard/diff-builder` (patches), `crypto-js`                                       |
 | Testing              | Vitest 4.x + legacy QUnit suite                                                      |
@@ -64,7 +64,10 @@ platform-agnostic core with injected platform-specific file download wrappers.
 ├── _qunit_tests_/                    # Legacy QUnit test suite
 ├── .github/                          # CI/CD workflows (ci, cleanup-merged-branch,
 │                                     # mirror, prepare-release, publish-release)
+├── Dockerfile                        # Multi-stage CI build (adguard/node-ssh:22.23--1)
 ├── package.json
+├── pnpm-workspace.yaml               # pnpm 12 workspace settings and build-script allowlist
+├── pnpm-lock.yaml                    # Locked dependency tree
 ├── tsconfig.json                     # TypeScript config (includes all sources)
 ├── tsconfig.build.json               # TypeScript config for production build
 ├── rollup.config.ts                  # Dual-target Rollup build (Node CJS + Browser ESM)

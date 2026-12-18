@@ -1,4 +1,4 @@
-FROM adguard/node-ssh:22.23--0 AS base
+FROM adguard/node-ssh:22.23--1 AS base
 WORKDIR /workdir
 ENV PNPM_HOME=/pnpm
 ENV PATH=${PNPM_HOME}:${PATH}
@@ -7,6 +7,7 @@ ENV PATH=${PNPM_HOME}:${PATH}
 FROM base AS deps
 RUN --mount=type=cache,target=/pnpm-store,id=filters-downloader-pnpm \
     --mount=type=bind,source=package.json,target=package.json \
+    --mount=type=bind,source=pnpm-workspace.yaml,target=pnpm-workspace.yaml \
     --mount=type=bind,source=pnpm-lock.yaml,target=pnpm-lock.yaml \
     pnpm install --frozen-lockfile --store-dir /pnpm-store --ignore-scripts
 

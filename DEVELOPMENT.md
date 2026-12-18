@@ -37,7 +37,7 @@ Install the following tools before you start:
 | Tool                           | Version                                 | Notes                                      |
 | ------------------------------ | --------------------------------------- | ------------------------------------------ |
 | [Node.js](https://nodejs.org/) | `^22.23.5 \|\| ^24.22.3 \|\| >=26.13.1` | CI runs tests on Node.js 22.23.5           |
-| [pnpm](https://pnpm.io/)       | ≥ 10.33.4, < 11                         | Install with `npm install -g pnpm@10.33.4` |
+| [pnpm](https://pnpm.io/)       | `>=12.26.0 <13`                         | Install with `npm install -g pnpm@12.26.0` |
 | [Git](https://git-scm.com/)    | any recent                              | —                                          |
 
 ## Getting Started
@@ -182,6 +182,9 @@ release-bump PR, and `publish-release.yml` publishes automatically.
 A manual run of `prepare-release.yml` shows the requested tag in the Actions run
 list, e.g. `Prepare release v3.0.0-beta.0`.
 
+CI and local Docker builds use `adguard/node-ssh:22.23--1` as the base image
+(Node.js 22.23.5, pnpm 12.26.0).
+
 ## Common Tasks
 
 ### Adding a new test
@@ -238,6 +241,8 @@ test/                             # Vitest test suite
   server/                         # Express integration test server
   fixtures/                       # Test fixture filter files and patches
 _qunit_tests_/                    # Legacy QUnit tests (do not add new ones)
+Dockerfile                        # Multi-stage CI build (adguard/node-ssh:22.23--1)
+pnpm-workspace.yaml               # pnpm 12 workspace settings and build-script allowlist
 dist/                             # Build output (git-ignored)
 ```
 
@@ -247,7 +252,7 @@ For the complete annotated structure see [AGENTS.md](AGENTS.md).
 
 ### `pnpm install` fails with an engine error
 
-Ensure your Node.js version is `^22.23.5 || ^24.22.3 || >=26.13.1`, and pnpm is ≥ 10.33.4 but < 11:
+Ensure your Node.js version is `^22.23.5 || ^24.22.3 || >=26.13.1`, and pnpm is >=12.26.0 but < 13:
 
 ```bash
 node -v
@@ -264,7 +269,7 @@ nvm use 22
 If pnpm is outside the required range, install a compatible version:
 
 ```bash
-npm install -g pnpm@10.33.4
+npm install -g pnpm@12.26.0
 ```
 
 ### Vitest tests fail with "Cannot find module"

@@ -3,3 +3,10 @@
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
   - '@adguard/*'
+
+# AG-63491
+# pnpm 12 runs only the lifecycle scripts listed here. An unlisted script
+# fails the install (strictDepBuilds is true by default), so every dependency
+# with a build script in the resolved graph must have an entry.
+allowBuilds:
+  esbuild: true
