@@ -565,10 +565,12 @@ error.message;
 // → 'Failed: https://example.org/filter.txt'
 ```
 
-Without `knownUrl`, only a URL with a scheme or a `//` prefix is redacted. A
-scheme-less value, for example
-`new Error('Cannot open adg-user:pass@example.org/list.txt')`, keeps the
-password, so pass such a value as `knownUrl`.
+Without `knownUrl`, the function redacts `http(s)` URLs, including `http:` and
+`https:` without slashes, `ftp:`, `ws:`, and `wss:` URLs without slashes, and
+URLs with a scheme followed by one or more slashes or a `//` prefix. It does
+not redact a scheme-less value, for example
+`new Error('Cannot open adg-user:pass@example.org/list.txt')`, so pass such a
+value as `knownUrl`.
 
 ---
 

@@ -89,27 +89,53 @@ export interface ParsedUrl {
 }
 
 /**
+ * Matches the scheme or the protocol-relative prefix of a URL. A scheme can
+ * have zero or more slashes or backslashes. The scheme needs at least two
+ * characters, so a Windows drive letter is not treated as a scheme.
+ *
+ * The pattern is the single source of the prefix group for this userinfo
+ * family, so the fast-path prefix match and the userinfo match cannot drift
+ * apart.
+ */
+const USERINFO_PREFIX_PATTERN = String.raw`((?:[a-z][a-z0-9+.-]+:[/\\]*)|(?:[/\\]{2,}))`;
+
+/**
+ * Matches a scheme or a protocol-relative prefix and a userinfo component of a
+ * URL. A backslash ends the authority of an HTTP(S) URL, so it also ends the
+ * userinfo component.
+ */
+const USERINFO_PATTERN = String.raw`([^/\\]*)@`;
+
+/**
+ * Matches a scheme or a protocol-relative prefix and a userinfo component of a
+ * URL that the WHATWG parser accepts. In such a URL the authority ends at the
+ * first `/`, `\`, `?` or `#`, so an at sign in the query or fragment is not a
+ * userinfo separator.
+ */
+const VALID_USERINFO_PATTERN = String.raw`([^/\\?#]*)@`;
+
+/**
  * Matches the scheme or the protocol-relative prefix and the userinfo
- * component of a URL. A scheme can have zero or more slashes or backslashes.
- * The function also recognizes malformed URLs with one, zero, or three
- * slashes and URLs with backslashes. The scheme needs at least two characters,
- * so a Windows drive letter is not treated as a scheme. A backslash ends the
- * authority of an HTTP(S) URL, so it also ends the userinfo component.
+ * component of a URL.
  *
  * The userinfo component can contain `?`, `#` and spaces, because a password
  * in a malformed URL can contain them. This check is done by
  * {@link isCredentialsMatch}. It tells such a match from an at sign in a path
  * or a query.
+ *
+ * The function also recognizes malformed URLs with one, zero, or three
+ * slashes and URLs with backslashes.
  */
-const USERINFO_REGEXP = /^((?:[a-z][a-z0-9+.-]+:[/\\]*)|(?:[/\\]{2,}))([^/\\]*)@/i;
+const USERINFO_REGEXP = new RegExp(`^${USERINFO_PREFIX_PATTERN}${USERINFO_PATTERN}`, 'i');
 
 /**
  * Matches the scheme or the protocol-relative prefix and the userinfo
- * component of a URL that the WHATWG parser accepts. In such a URL the
- * authority ends at the first `/`, `\`, `?` or `#`, so an at sign in the query
- * or fragment is not a userinfo separator.
+ * component of a URL that the WHATWG parser accepts.
  */
-const VALID_USERINFO_REGEXP = /^((?:[a-z][a-z0-9+.-]+:[/\\]*)|(?:[/\\]{2,}))([^/\\?#]*)@/i;
+const VALID_USERINFO_REGEXP = new RegExp(
+    `^${USERINFO_PREFIX_PATTERN}${VALID_USERINFO_PATTERN}`,
+    'i',
+);
 
 /**
  * Matches a scheme without slashes, for example `https:`.
@@ -117,9 +143,50 @@ const VALID_USERINFO_REGEXP = /^((?:[a-z][a-z0-9+.-]+:[/\\]*)|(?:[/\\]{2,}))([^/
 const SCHEME_WITHOUT_SLASHES_REGEXP = /^[a-z][a-z0-9+.-]*:$/i;
 
 /**
+ * Matches a special URL scheme without slashes, except `file:`. The WHATWG
+ * parser gives such a scheme an authority, so a URL with this scheme can
+ * contain credentials. `file:` is excluded because its parser path does not
+ * read credentials. The pattern is deliberately wider than
+ * {@link HTTP_SCHEME_REGEXP}, which covers only the credential form that
+ * {@link isCredentialsMatch} accepts.
+ */
+const SPECIAL_SCHEME_WITHOUT_SLASHES_REGEXP = /^(?:ftp|https?|wss?):$/i;
+
+/**
+ * Checks that a scheme has no authority for the WHATWG parser.
+ *
+ * A non-special scheme without slashes is an opaque URL: its part after the
+ * colon is a path, not an authority, so it cannot contain credentials. The
+ * check also returns `true` for `file:`, whose parser path does not read
+ * credentials.
+ *
+ * @param prefix Scheme or protocol-relative prefix of a userinfo match.
+ *
+ * @returns `true` if the prefix is a scheme without slashes that has no
+ * authority, including `file:`.
+ */
+const isOpaqueSchemeWithoutSlashes = (prefix: string): boolean => SCHEME_WITHOUT_SLASHES_REGEXP.test(prefix)
+    && !SPECIAL_SCHEME_WITHOUT_SLASHES_REGEXP.test(prefix);
+
+/**
  * Matches an HTTP or HTTPS scheme.
  */
 const HTTP_SCHEME_REGEXP = /^https?:$/i;
+
+/**
+ * Checks that a scheme has no slashes and is not HTTP or HTTPS.
+ *
+ * {@link isCredentialsMatch} accepts the credentials form of a scheme without
+ * slashes only for HTTP and HTTPS. For every other scheme without slashes,
+ * {@link parseUrlCredentialsAt} can accept only the malformed form.
+ *
+ * @param prefix Scheme or protocol-relative prefix of a userinfo match.
+ *
+ * @returns `true` if the prefix is a scheme without slashes other than
+ * HTTP(S).
+ */
+const isNonHttpSchemeWithoutSlashes = (prefix: string): boolean => SCHEME_WITHOUT_SLASHES_REGEXP.test(prefix)
+    && !HTTP_SCHEME_REGEXP.test(prefix);
 
 /**
  * Matches a character that is not valid in the userinfo component of a valid
@@ -312,6 +379,19 @@ const VALID_USERINFO_STICKY_REGEXP = new RegExp(
     VALID_USERINFO_REGEXP.source.replace(/^\^/, ''),
     'iy',
 );
+
+/**
+ * Matches only the scheme or the protocol-relative prefix of a userinfo
+ * match. The userinfo part is matched separately, because its greedy scan to
+ * the last at sign can walk the rest of a long token for every scheme-like
+ * prefix.
+ */
+const USERINFO_PREFIX_REGEXP = new RegExp(`^${USERINFO_PREFIX_PATTERN}`, 'i');
+const USERINFO_PREFIX_STICKY_REGEXP = new RegExp(
+    USERINFO_PREFIX_REGEXP.source.replace(/^\^/, ''),
+    'iy',
+);
+
 const USERINFO_STICKY_REGEXP = new RegExp(
     USERINFO_REGEXP.source.replace(/^\^/, ''),
     'iy',
@@ -320,6 +400,224 @@ const DIGIT_FIRST_STICKY_REGEXP = new RegExp(
     DIGIT_FIRST_URL_REGEXP.source.replace(/^\^/, ''),
     'iy',
 );
+const DIGIT_FIRST_USERINFO_STICKY_REGEXP = new RegExp(DIGIT_FIRST_USERINFO_PATTERN, 'y');
+
+/**
+ * Monotonic scan positions for the userinfo tail check of one text.
+ */
+interface UserinfoTailScan {
+    /**
+     * Offset of the next at sign at or after the last searched offset, or
+     * `Number.POSITIVE_INFINITY` if there is none.
+     */
+    atSign: number;
+
+    /**
+     * Offset of the next userinfo terminator at or after the last searched
+     * offset, or `Number.POSITIVE_INFINITY` if there is none.
+     */
+    terminator: number;
+
+    /**
+     * Offset of the last at sign before `lastAtSignTerminator`, or -1 if there
+     * is none.
+     */
+    lastAtSign: number;
+
+    /**
+     * Offset of the terminator that the cached last at sign belongs to.
+     */
+    lastAtSignTerminator: number;
+
+    /**
+     * Offset of the last at sign before `broadTerminator`, or -1 if there is
+     * none.
+     */
+    broadAtSign: number;
+
+    /**
+     * Offset where the cached broad scan started.
+     */
+    broadFrom: number;
+
+    /**
+     * Offset of the first `/` or `\` at or after `broadFrom`, or
+     * `Number.POSITIVE_INFINITY` if there is none.
+     */
+    broadTerminator: number;
+}
+
+/**
+ * Creates an empty userinfo tail scan cache.
+ *
+ * @returns Empty scan cache.
+ */
+const createUserinfoTailScan = (): UserinfoTailScan => ({
+    atSign: -1,
+    terminator: -1,
+    lastAtSign: -1,
+    lastAtSignTerminator: -1,
+    broadAtSign: -1,
+    broadFrom: -1,
+    broadTerminator: -1,
+});
+
+/**
+ * Matches a character that ends the userinfo component of a valid URL.
+ */
+const USERINFO_TERMINATOR_REGEXP = /[/\\?#]/g;
+
+/**
+ * Matches a character that ends the broad userinfo component of a URL.
+ */
+const BROAD_USERINFO_TERMINATOR_REGEXP = /[/\\]/g;
+
+/**
+ * Returns the first at sign at or after an offset.
+ *
+ * The result is cached in the scan object. The caller queries offsets that do
+ * not decrease, so each text is searched at most once between two matches.
+ *
+ * @param text Text that contains a URL.
+ * @param from Offset in the text where the search starts.
+ * @param scan Scan cache for the text.
+ *
+ * @returns Offset of the at sign, or `Number.POSITIVE_INFINITY` if there is
+ * none.
+ */
+const getNextAtSign = (text: string, from: number, scan: UserinfoTailScan): number => {
+    if (scan.atSign < from) {
+        const index = text.indexOf('@', from);
+        scan.atSign = index === -1 ? Number.POSITIVE_INFINITY : index;
+    }
+
+    return scan.atSign;
+};
+
+/**
+ * Returns the first userinfo terminator at or after an offset.
+ *
+ * The result is cached in the scan object. The caller queries offsets that do
+ * not decrease, so each text is searched at most once between two matches.
+ *
+ * @param text Text that contains a URL.
+ * @param from Offset in the text where the search starts.
+ * @param scan Scan cache for the text.
+ *
+ * @returns Offset of the terminator, or `Number.POSITIVE_INFINITY` if there
+ * is none.
+ */
+const getNextUserinfoTerminator = (text: string, from: number, scan: UserinfoTailScan): number => {
+    if (scan.terminator < from) {
+        USERINFO_TERMINATOR_REGEXP.lastIndex = from;
+        const match = USERINFO_TERMINATOR_REGEXP.exec(text);
+        scan.terminator = match === null ? Number.POSITIVE_INFINITY : match.index;
+    }
+
+    return scan.terminator;
+};
+
+/**
+ * Returns the last at sign before the first userinfo terminator at or after an
+ * offset.
+ *
+ * The result is cached in the scan object. The caller queries offsets that do
+ * not decrease, so each token is searched at most once. The search stops at
+ * the terminator, so a token without an at sign does not read the text after
+ * it.
+ *
+ * @param text Text that contains a URL.
+ * @param from Offset in the text where the search starts.
+ * @param scan Scan cache for the text.
+ *
+ * @returns Offset of the last at sign, or -1 if there is none.
+ */
+const getLastUserinfoAtSign = (text: string, from: number, scan: UserinfoTailScan): number => {
+    const terminator = getNextUserinfoTerminator(text, from, scan);
+
+    if (scan.lastAtSignTerminator === terminator) {
+        return scan.lastAtSign >= from ? scan.lastAtSign : -1;
+    }
+
+    let atSign = -1;
+
+    for (let index = from; index < terminator && index < text.length; index += 1) {
+        if (text[index] === '@') {
+            atSign = index;
+        }
+    }
+
+    scan.lastAtSign = atSign;
+    scan.lastAtSignTerminator = terminator;
+
+    return atSign;
+};
+
+/**
+ * Returns the last at sign of the broad userinfo match at or after an offset.
+ *
+ * The broad match ends at the first `/` or `\`, but it can cross `?` and `#`.
+ * The result is cached in the scan object. The caller queries offsets that do
+ * not decrease, so each token is searched at most once. A token without an at
+ * sign does not read the text after it.
+ *
+ * @param text Text that contains a URL.
+ * @param from Offset in the text where the search starts.
+ * @param scan Scan cache for the text.
+ *
+ * @returns Offset of the last at sign, or -1 if there is none.
+ */
+const getLastBroadUserinfoAtSign = (
+    text: string,
+    from: number,
+    scan: UserinfoTailScan,
+): number => {
+    if (from < scan.broadFrom || from > scan.broadTerminator) {
+        BROAD_USERINFO_TERMINATOR_REGEXP.lastIndex = from;
+        const match = BROAD_USERINFO_TERMINATOR_REGEXP.exec(text);
+        const terminator = match === null ? Number.POSITIVE_INFINITY : match.index;
+        let atSign = -1;
+
+        for (let index = from; index < terminator && index < text.length; index += 1) {
+            if (text[index] === '@') {
+                atSign = index;
+            }
+        }
+
+        scan.broadFrom = from;
+        scan.broadTerminator = terminator;
+        scan.broadAtSign = atSign;
+    }
+
+    return scan.broadAtSign >= from ? scan.broadAtSign : -1;
+};
+
+/**
+ * Checks that a valid userinfo match exists after a prefix.
+ *
+ * A valid userinfo component ends at the last at sign before the first `/`,
+ * `\`, `?`, or `#`. The check looks only for the first at sign and the first
+ * terminator: if the at sign comes first, the greedy match exists.
+ *
+ * The scan cache is shared by all matches of one text, and the match offsets
+ * do not decrease, so a far at sign is searched once instead of once per
+ * scheme-like prefix.
+ *
+ * @param text Text that contains a URL.
+ * @param from Offset in the text after the URL prefix.
+ * @param scan Scan cache for the text.
+ *
+ * @returns `true` if an at sign comes before the first userinfo terminator.
+ */
+const hasValidUserinfoTail = (text: string, from: number, scan: UserinfoTailScan): boolean => {
+    const atSign = getNextAtSign(text, from, scan);
+
+    if (atSign === Number.POSITIVE_INFINITY) {
+        return false;
+    }
+
+    return atSign < getNextUserinfoTerminator(text, from, scan);
+};
 
 /**
  * Matches a URL with a userinfo component inside arbitrary text. The prefix
@@ -358,7 +656,7 @@ const URL_WITH_COLON_USERINFO_REGEXP = new RegExp(
  * @returns `true` if the match contains credentials.
  */
 const isCredentialsMatch = (prefix: string, userinfo: string): boolean => {
-    if (SCHEME_WITHOUT_SLASHES_REGEXP.test(prefix) && !HTTP_SCHEME_REGEXP.test(prefix)) {
+    if (isNonHttpSchemeWithoutSlashes(prefix)) {
         return false;
     }
 
@@ -457,6 +755,112 @@ const getCandidateEnd = (text: string, from: number): number => {
 };
 
 /**
+ * Matches the first character that ends the part of a userinfo component
+ * before the separator of the malformed form.
+ */
+const MALFORMED_USERINFO_START_END_REGEXP = /[:\s?#]/g;
+
+/**
+ * Returns the offset of the colon that starts the malformed userinfo form.
+ *
+ * {@link MALFORMED_USERINFO_REGEXP} needs a colon directly before `?` or `#`,
+ * and no `:`, `?`, `#`, or whitespace before that colon. The check reads the
+ * text only up to the first of these characters, so a long userinfo component
+ * that cannot have the malformed form is rejected without a scan to the next
+ * at sign.
+ *
+ * @param text Text that contains a URL.
+ * @param from Offset in the text after the URL prefix.
+ *
+ * @returns Offset of the colon, or -1 if the userinfo component cannot have
+ * the malformed form.
+ */
+const getMalformedUserinfoColon = (text: string, from: number): number => {
+    MALFORMED_USERINFO_START_END_REGEXP.lastIndex = from;
+    const match = MALFORMED_USERINFO_START_END_REGEXP.exec(text);
+
+    if (match === null || match[0] !== ':') {
+        return -1;
+    }
+
+    const nextCharacter = text[match.index + 1];
+
+    return nextCharacter === '?' || nextCharacter === '#' ? match.index : -1;
+};
+
+/**
+ * Checks that a colon comes before the first `?`, `#`, or whitespace after a
+ * prefix.
+ *
+ * {@link isCredentialsMatch} accepts a broad userinfo match for an HTTP(S)
+ * scheme without slashes only when the userinfo separator comes before these
+ * characters. The check reads only the start of the token.
+ *
+ * @param text Text that contains a URL.
+ * @param from Offset in the text after the URL prefix.
+ *
+ * @returns `true` if a colon comes before the first ambiguous character.
+ */
+const hasColonBeforeAmbiguous = (text: string, from: number): boolean => {
+    MALFORMED_USERINFO_START_END_REGEXP.lastIndex = from;
+    const match = MALFORMED_USERINFO_START_END_REGEXP.exec(text);
+
+    return match !== null && match[0] === ':';
+};
+
+/**
+ * Checks that the text after a prefix can start a digit-first malformed
+ * userinfo component.
+ *
+ * The check reads only the start of the token, so a long userinfo that cannot
+ * start this form is rejected without a scan to the first at sign.
+ *
+ * @param text Text that contains a URL.
+ * @param from Offset in the text after the URL prefix.
+ *
+ * @returns `true` if the text can start the digit-first form.
+ */
+const canBeDigitFirstUserinfo = (text: string, from: number): boolean => {
+    DIGIT_FIRST_USERINFO_STICKY_REGEXP.lastIndex = from;
+
+    return DIGIT_FIRST_USERINFO_STICKY_REGEXP.test(text);
+};
+
+/**
+ * Checks that the valid userinfo match after a prefix has no host.
+ *
+ * A special scheme without slashes requires a host, so a candidate that ends
+ * at the last at sign cannot have credentials. The check applies only when a
+ * URL delimiter directly follows the at sign: `/`, `\`, `?`, `#`, or the end
+ * of the text. Whitespace, a quote, or an angle bracket also ends a URL in
+ * text, but the WHATWG parser can read a host after such a character, for
+ * example when it removes a newline or percent-encodes a space. The caller
+ * parses the candidate for those characters.
+ *
+ * @param text Text that contains a URL.
+ * @param from Offset in the text after the URL prefix.
+ * @param scan Scan cache for the text.
+ *
+ * @returns `true` if the last valid at sign ends the candidate at a URL
+ * delimiter or the end of the text.
+ */
+const isEmptyUserinfoHost = (text: string, from: number, scan: UserinfoTailScan): boolean => {
+    const atSign = getLastUserinfoAtSign(text, from, scan);
+
+    if (atSign === -1) {
+        return false;
+    }
+
+    const nextCharacter = text[atSign + 1];
+
+    return nextCharacter === undefined
+        || nextCharacter === '/'
+        || nextCharacter === '\\'
+        || nextCharacter === '?'
+        || nextCharacter === '#';
+};
+
+/**
  * Executes a sticky userinfo regexp at the given offset.
  *
  * @param regexp Sticky userinfo regexp.
@@ -473,6 +877,13 @@ const execUserinfo = (regexp: RegExp, text: string, offset: number): RegExpExecA
 
 /**
  * Returns the URL candidate for a userinfo match.
+ *
+ * {@link parseUrlCredentialsAt} rejects a scheme without slashes when no
+ * credentials form is possible, and a candidate without a host, before it
+ * searches for the last at sign of a valid userinfo. The candidate is
+ * therefore not copied and parsed for every scheme-like prefix in a long
+ * token. The remaining calls parse a candidate that starts at a URL prefix and
+ * ends at the first terminator.
  *
  * @param text Text that contains a URL.
  * @param offset Offset of the URL in the text.
@@ -547,6 +958,158 @@ const getHostTail = (text: string, offset: number): string => {
         : match.index;
 
     return text.slice(offset, end);
+};
+
+/**
+ * Matches the character where the authority of a special-scheme URL ends.
+ */
+const SPECIAL_SCHEME_AUTHORITY_TERMINATOR_REGEXP = /[/\\?#]/g;
+
+/**
+ * Returns the offset where the authority of a special-scheme URL ends.
+ *
+ * The WHATWG parser reads the authority of a special scheme up to the first
+ * `/`, `\`, `?`, or `#`. The function uses the `lastIndex` property, so it does
+ * not copy the text after the offset.
+ *
+ * @param text Text that contains a URL.
+ * @param from Offset in the text after the URL prefix.
+ *
+ * @returns Offset of the authority end.
+ */
+const getSpecialSchemeAuthorityEnd = (text: string, from: number): number => {
+    SPECIAL_SCHEME_AUTHORITY_TERMINATOR_REGEXP.lastIndex = from;
+    const match = SPECIAL_SCHEME_AUTHORITY_TERMINATOR_REGEXP.exec(text);
+
+    return match === null ? text.length : match.index;
+};
+
+/**
+ * Checks that the broad userinfo match of an HTTP(S) scheme without slashes
+ * can still be accepted as credentials.
+ *
+ * When no valid userinfo match exists, the broad path accepts the match only
+ * if the candidate is not a valid URL and {@link isCredentialsMatch} accepts
+ * it. The check reads only the authority of the candidate, so it does not parse
+ * the rest of a long token. A candidate that the parser accepts cannot be
+ * credentials.
+ *
+ * @param text Text that contains a URL.
+ * @param offset Offset of the URL in the text.
+ * @param from Offset in the text after the URL prefix.
+ *
+ * @returns `true` if the broad match can still be accepted as credentials.
+ */
+const canAcceptCredentialsBroadUserinfo = (
+    text: string,
+    offset: number,
+    from: number,
+): boolean => {
+    if (!hasColonBeforeAmbiguous(text, from)) {
+        return false;
+    }
+
+    const authorityEnd = getSpecialSchemeAuthorityEnd(text, from);
+    const authorityCandidate = text.slice(offset, authorityEnd);
+
+    return tryParseUrl(authorityCandidate) === undefined;
+};
+
+/**
+ * Checks that a malformed broad userinfo match can still contain credentials.
+ *
+ * The caller uses this check for a scheme without slashes that is not HTTP or
+ * HTTPS, when no valid userinfo match exists. Such a prefix accepts a broad
+ * match only as the malformed form. That form needs a username without a dot
+ * and a URL-like tail after the at sign. The check reads only the start of the
+ * token and the cached tail position, so a long token is rejected without a
+ * scan to every at sign.
+ *
+ * @param text Text that contains a URL.
+ * @param from Offset in the text after the URL prefix.
+ * @param scan Scan cache for the text.
+ *
+ * @returns `true` if the broad match can still be accepted.
+ */
+const canAcceptMalformedBroadUserinfo = (
+    text: string,
+    from: number,
+    scan: UserinfoTailScan,
+): boolean => {
+    const colonIndex = getMalformedUserinfoColon(text, from);
+
+    if (colonIndex === -1) {
+        return false;
+    }
+
+    for (let index = from; index < colonIndex; index += 1) {
+        if (text[index] === '.') {
+            return false;
+        }
+    }
+
+    const atSign = getLastBroadUserinfoAtSign(text, from, scan);
+
+    if (atSign === -1) {
+        return false;
+    }
+
+    const tail = getHostTail(text, atSign + 1);
+
+    return MALFORMED_USERINFO_TAIL_REGEXP.test(tail)
+        || SINGLE_LABEL_HOST_REGEXP.test(tail);
+};
+
+/**
+ * Checks that a digit-first broad userinfo match can still contain
+ * credentials.
+ *
+ * The caller uses this check for an HTTP(S) scheme without slashes, when no
+ * valid userinfo match exists. The digit-first form needs a URL-like tail
+ * after the first at sign. When that tail is not URL-like, the broad form
+ * needs a URL-like tail after the last at sign. The check reads the start of
+ * the token and the cached at sign positions.
+ *
+ * @param text Text that contains a URL.
+ * @param from Offset in the text after the URL prefix.
+ * @param scan Scan cache for the text.
+ *
+ * @returns `true` if the digit-first match can still be accepted.
+ */
+const canAcceptDigitFirstBroadUserinfo = (
+    text: string,
+    from: number,
+    scan: UserinfoTailScan,
+): boolean => {
+    if (!canBeDigitFirstUserinfo(text, from)) {
+        return false;
+    }
+
+    const firstAtSign = getNextAtSign(text, from, scan);
+
+    if (firstAtSign === Number.POSITIVE_INFINITY) {
+        return false;
+    }
+
+    const firstTail = getHostTail(text, firstAtSign + 1);
+
+    if (
+        MALFORMED_USERINFO_TAIL_REGEXP.test(firstTail)
+        || SINGLE_LABEL_HOST_REGEXP.test(firstTail)
+    ) {
+        return true;
+    }
+
+    const broadAtSign = getLastBroadUserinfoAtSign(text, from, scan);
+
+    if (broadAtSign === -1) {
+        return false;
+    }
+
+    const broadTail = getHostTail(text, broadAtSign + 1);
+
+    return MALFORMED_USERINFO_TAIL_REGEXP.test(broadTail)
+        || SINGLE_LABEL_HOST_REGEXP.test(broadTail);
 };
 
 /**
@@ -655,6 +1218,23 @@ interface ParsedUrlAt {
  * The function does not copy the text before the URL, so it can process every
  * URL in a long line.
  *
+ * A non-special scheme without slashes is opaque for the WHATWG parser: it has
+ * no authority, so it cannot contain credentials. The function rejects such a
+ * prefix before the greedy userinfo scan. A valid match with such a prefix
+ * cannot be malformed either: the valid userinfo excludes `?` and `#`, and
+ * {@link isCredentialsMatch} rejects the scheme. When no valid match exists,
+ * the broad match can still contain the malformed form, so the function
+ * continues with the regular path.
+ *
+ * The tail check uses the scan cache of the caller. The match offsets in
+ * {@link stripUrlCredentialsWithScheme} do not decrease, so the cache finds
+ * the first at sign, the last at sign before a `/` or `\`, and the last at
+ * sign before a `?` or `#` once per text. For a scheme without slashes, the
+ * function stops before the greedy userinfo scan when the token cannot
+ * contain a valid, malformed, digit-first, or credentials match. An opaque
+ * scheme has no authority, and a special scheme without slashes has a host
+ * only when the valid userinfo match exists.
+ *
  * @param text Text that may contain a URL.
  * @param offset Offset of the URL in the text.
  * @param leakSafe Whether to accept malformed userinfo whose password starts
@@ -669,14 +1249,89 @@ interface ParsedUrlAt {
  * `Failed to request 'https://a:1#b' for admin@example.org` and ends after the
  * `example.org` that follows.
  *
+ * @param scan Scan cache for the text.
+ *
  * @returns The URL data, or undefined if the URL has no userinfo.
  */
 const parseUrlCredentialsAt = (
     text: string,
     offset: number,
     leakSafe = false,
+    scan: UserinfoTailScan = createUserinfoTailScan(),
 ): ParsedUrlAt | undefined => {
-    const validMatch = execUserinfo(VALID_USERINFO_STICKY_REGEXP, text, offset);
+    const prefixMatch = execUserinfo(USERINFO_PREFIX_STICKY_REGEXP, text, offset);
+    let validMatch: RegExpExecArray | null;
+
+    if (prefixMatch === null) {
+        validMatch = null;
+    } else if (isOpaqueSchemeWithoutSlashes(prefixMatch[1])) {
+        // An opaque URL has no authority, so it cannot have credentials. A
+        // valid userinfo match cannot be malformed either, because it excludes
+        // `?` and `#`, and `isCredentialsMatch()` rejects a non-special scheme
+        // without slashes. Reject such a match before the userinfo scan: the
+        // scan ends at the last at sign of the token, so a scheme-like prefix
+        // near the start of a long token would make the pass quadratic.
+        const prefixEnd = offset + prefixMatch[0].length;
+
+        if (hasValidUserinfoTail(text, prefixEnd, scan)) {
+            return undefined;
+        }
+
+        // Without a valid userinfo match, the broad match can still contain
+        // the malformed form. That form needs a URL-like tail after the at
+        // sign. The check reads only the start of the token and the cached
+        // tail position, so a long token is rejected without a scan to every
+        // at sign.
+        if (!canAcceptMalformedBroadUserinfo(text, prefixEnd, scan)) {
+            return undefined;
+        }
+
+        validMatch = null;
+    } else if (isNonHttpSchemeWithoutSlashes(prefixMatch[1])) {
+        const prefixEnd = offset + prefixMatch[0].length;
+
+        // A special scheme without slashes needs a host, and the parser reads
+        // no host when the candidate ends at the last at sign. The valid and
+        // broad candidates then have no credentials. Only the malformed form
+        // can still match, so check its start and the cached tail position
+        // before the greedy userinfo scan and the candidate parse.
+        if (
+            isEmptyUserinfoHost(text, prefixEnd, scan)
+            && !canAcceptMalformedBroadUserinfo(text, prefixEnd, scan)
+        ) {
+            return undefined;
+        }
+
+        validMatch = execUserinfo(VALID_USERINFO_STICKY_REGEXP, text, offset);
+
+        // Without a valid userinfo match, the broad match can still contain
+        // the malformed form. That form needs a URL-like tail after the at
+        // sign.
+        if (validMatch === null && !canAcceptMalformedBroadUserinfo(text, prefixEnd, scan)) {
+            return undefined;
+        }
+    } else if (HTTP_SCHEME_REGEXP.test(prefixMatch[1])) {
+        const prefixEnd = offset + prefixMatch[0].length;
+
+        validMatch = execUserinfo(VALID_USERINFO_STICKY_REGEXP, text, offset);
+
+        // Without a valid userinfo match, the broad path can still accept the
+        // malformed form, the digit-first form, or a credentials match on a
+        // candidate that the parser rejects. Reject the prefix before the
+        // greedy scan when none of them is possible, so a long token with many
+        // scheme-like prefixes stays linear.
+        if (
+            validMatch === null
+            && !canAcceptMalformedBroadUserinfo(text, prefixEnd, scan)
+            && !canAcceptDigitFirstBroadUserinfo(text, prefixEnd, scan)
+            && !canAcceptCredentialsBroadUserinfo(text, offset, prefixEnd)
+        ) {
+            return undefined;
+        }
+    } else {
+        validMatch = execUserinfo(VALID_USERINFO_STICKY_REGEXP, text, offset);
+    }
+
     const validCandidate = validMatch === null ? undefined : getCandidate(text, offset, validMatch);
     const validParsedUrl = validCandidate === undefined ? undefined : tryParseUrl(validCandidate);
 
@@ -923,6 +1578,14 @@ const EMBEDDED_URL_REGEXP = /(?<![a-z0-9+.-])(?:[a-z][a-z0-9+.-]+:[/\\]*|[/\\]{2
  * needs the colon, the digits, and the query or fragment to follow the URL
  * prefix directly.
  *
+ * A non-special scheme without slashes has no authority for the WHATWG parser,
+ * so it cannot contain credentials. The function rejects such a prefix before
+ * the greedy userinfo scan, and it rejects other prefixes when the token cannot
+ * contain a credential form. A prefix that still needs that scan reads the rest
+ * of the token, so a value that repeats such a prefix is quadratic, for example
+ * `http:a:1?@` repeated. The growth tests in `test/common/url.test.ts` pin the
+ * shapes that stay linear.
+ *
  * @param url Value that may contain URLs with a username and a password.
  *
  * @returns Value without the userinfo components.
@@ -934,6 +1597,8 @@ const stripUrlCredentialsWithScheme = (url: string): string => {
 
     let result = '';
     let lastIndex = 0;
+    // The match offsets increase, so one scan cache serves the whole value.
+    const scan = createUserinfoTailScan();
 
     for (const match of url.matchAll(EMBEDDED_URL_REGEXP)) {
         const { index = 0 } = match;
@@ -942,7 +1607,7 @@ const stripUrlCredentialsWithScheme = (url: string): string => {
             continue;
         }
 
-        const parsedUrl = parseUrlCredentialsAt(url, index, true);
+        const parsedUrl = parseUrlCredentialsAt(url, index, true, scan);
 
         if (parsedUrl === undefined) {
             continue;
@@ -1470,9 +2135,12 @@ const URL_AUTHORITY_REGEXP = /^\s*(?:[a-z][a-z0-9+.-]*:[/\\]+|[/\\]{2})[^/\\?#]*
  * `https://example.org/dir/user@name:pass@example.net/missing.txt`. The
  * function removes the userinfo from every path segment and from the
  * authority. The path scan reads each segment once, so a long path with many
- * separators stays fast. A value with many at signs and no separator is
- * handled by the scheme-aware pass, whose cost this function does not
- * guarantee.
+ * separators stays fast. The scheme-aware pass rejects a prefix before the
+ * greedy userinfo scan when the prefix cannot have a credential form. A prefix
+ * that still needs the greedy scan reads the rest of the token, so a value
+ * that repeats such a prefix is quadratic, for example `http:a:1?@` repeated.
+ * The growth tests in `test/common/url.test.ts` pin the shapes that stay
+ * linear.
  *
  * A scheme can be followed by one or more slashes or backslashes, including
  * `https:/` and `https:\`. Optional leading whitespace stays as it is, and the
@@ -1569,7 +2237,10 @@ export const redactUrlCredentials = (text: string): string => {
         offset: number,
         textWithUrl: string,
     ): string => {
-        if (SCHEME_WITHOUT_SLASHES_REGEXP.test(prefix) && !HTTP_SCHEME_REGEXP.test(prefix)) {
+        // A non-special scheme without slashes is an opaque URL with no
+        // authority, so it cannot contain credentials. `file:` is opaque for
+        // this check too, because the parser reads no credentials there.
+        if (isOpaqueSchemeWithoutSlashes(prefix)) {
             return match;
         }
 

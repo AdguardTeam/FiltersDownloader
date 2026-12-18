@@ -9,6 +9,75 @@ import {
     stripKnownUrlCredentials,
     stripUrlCredentials,
 } from '../../src/common/url';
+import differentialCases from './url-credential-corpus.json';
+
+/**
+ * A recorded differential case: an input and the output of every credential
+ * function for that input.
+ */
+type DifferentialCase = [
+    /** Input value passed to every credential function. */
+    input: string,
+    /** Recorded output of {@link stripKnownUrlCredentials}. */
+    known: string,
+    /** Recorded output of {@link stripUrlCredentials} in the default mode. */
+    defaultMode: string,
+    /** Recorded output of {@link stripUrlCredentials} in the scheme-less mode. */
+    schemaless: string,
+    /** Recorded output of {@link parseUrlCredentials}. */
+    parsed: ReturnType<typeof parseUrlCredentials>,
+    /** Recorded output of {@link redactUrlCredentials}. */
+    redactUrl: string,
+    /** Recorded output of {@link redactErrorCredentials}. */
+    redactError: unknown,
+];
+
+/**
+ * Checks that a corpus row has the recorded differential case shape.
+ *
+ * @param row Value from the JSON corpus.
+ *
+ * @returns `true` if the row is a valid differential case.
+ */
+const isDifferentialCase = (row: unknown): row is DifferentialCase => {
+    if (!Array.isArray(row) || row.length !== 7) {
+        return false;
+    }
+
+    return typeof row[0] === 'string'
+        && typeof row[1] === 'string'
+        && typeof row[2] === 'string'
+        && typeof row[3] === 'string'
+        && typeof row[4] === 'object'
+        && row[4] !== null
+        && typeof row[5] === 'string'
+        && typeof row[6] === 'string';
+};
+
+/**
+ * Validates every row of the recorded differential corpus.
+ *
+ * @param rows Corpus data loaded from JSON.
+ *
+ * @returns Valid differential cases.
+ *
+ * @throws If the corpus is not an array or a row is malformed.
+ */
+const parseDifferentialCases = (rows: unknown): DifferentialCase[] => {
+    if (!Array.isArray(rows)) {
+        throw new Error('The differential corpus must be an array.');
+    }
+
+    return rows.map((row) => {
+        if (!isDifferentialCase(row)) {
+            throw new Error(`Malformed differential corpus row: ${JSON.stringify(row)}`);
+        }
+
+        return row;
+    });
+};
+
+const DIFFERENTIAL_CASES = parseDifferentialCases(differentialCases);
 
 const PARSE_CASES = [
     {
@@ -159,6 +228,16 @@ const PARSE_CASES = [
         expected: {
             url: 'https://example.org/filter.txt',
             credentials: { username: 'user name', password: 'password' },
+        },
+    },
+    {
+        // The parser removes the newline before it reads the authority, so the
+        // newline must not end the candidate for the host check.
+        name: 'a newline after a special-scheme userinfo',
+        url: 'wss:a:b@\nfirst.last:2024#S1 @',
+        expected: {
+            url: 'wss:',
+            credentials: { username: 'a', password: 'b' },
         },
     },
     {
@@ -470,6 +549,40 @@ describe('stripUrlCredentials', () => {
         const unit = 'https://u:p@a/';
 
         expect(stripUrlCredentials(unit.repeat(4000))).toBe('https://a/'.repeat(4000));
+    });
+
+    it.each([
+        {
+            input: 'ftp:x:secret@example.org',
+            expected: 'ftp:example.org',
+        },
+        {
+            input: 'ws:x:secret@example.org',
+            expected: 'ws:example.org',
+        },
+        {
+            input: 'wss:x:secret@example.org',
+            expected: 'wss:example.org',
+        },
+        {
+            // The candidate has no host, so only the malformed form can match.
+            input: 'ftp:admin:#Secret1@localhost/x',
+            expected: 'ftp:localhost/x',
+        },
+        {
+            input: 'file:user:pass@host',
+            expected: 'file:user:pass@host',
+        },
+        {
+            input: 'data:text/plain,x@y',
+            expected: 'data:text/plain,x@y',
+        },
+        {
+            input: 'ftps:x:secret@example.org',
+            expected: 'ftps:x:secret@example.org',
+        },
+    ])('classifies the scheme of $input', ({ input, expected }) => {
+        expect(stripUrlCredentials(input)).toBe(expected);
     });
 
     it.each([
@@ -1028,6 +1141,36 @@ const REDACT_CASES = [
         name: 'a url with three slashes after the scheme',
         text: '!include https:///user:password@example.org/filter.txt',
         expected: '!include https:///example.org/filter.txt',
+    },
+    {
+        name: 'an ftp url without slashes',
+        text: '!include ftp:user:password@example.org/filter.txt',
+        expected: '!include ftp:example.org/filter.txt',
+    },
+    {
+        name: 'a ws url without slashes',
+        text: 'Failed: ws:user:password@example.org',
+        expected: 'Failed: ws:example.org',
+    },
+    {
+        name: 'a wss url without slashes',
+        text: 'Failed: wss:user:password@example.org',
+        expected: 'Failed: wss:example.org',
+    },
+    {
+        name: 'a file url without slashes',
+        text: 'Failed: file:user:password@host',
+        expected: 'Failed: file:user:password@host',
+    },
+    {
+        name: 'a data url without slashes',
+        text: 'Failed: data:text/plain,x@y',
+        expected: 'Failed: data:text/plain,x@y',
+    },
+    {
+        name: 'an ftps url without slashes',
+        text: 'Failed: ftps:user:password@example.org',
+        expected: 'Failed: ftps:user:password@example.org',
     },
     {
         name: 'a question mark in the password',
@@ -1614,6 +1757,213 @@ describe('stripKnownUrlCredentials', () => {
         expect(result).toBe(value);
         expect(elapsed).toBeLessThan(1000);
     }, 10000);
+
+    it('redacts a long value with many at signs in linear time', () => {
+        const value = 'user:pass@'.repeat(20000);
+
+        const startedAt = performance.now();
+        const result = stripKnownUrlCredentials(value);
+        const elapsed = performance.now() - startedAt;
+
+        // The value has a scheme-like prefix at every repetition and no
+        // terminator, so a scan of the rest of the value for every match is
+        // quadratic. The output is empty: the scheme-less path pass removes
+        // the userinfo up to and including the last at sign.
+        expect(result).toBe('');
+        expect(elapsed).toBeLessThan(5000);
+    }, 30000);
+
+    it('redacts a long absolute source with many at signs in linear time', () => {
+        const value = `https://origin.example/${'user:pass@'.repeat(20000)}`;
+
+        const startedAt = performance.now();
+        const result = stripKnownUrlCredentials(value);
+        const elapsed = performance.now() - startedAt;
+
+        // The scheme-less path pass removes the userinfo up to and including
+        // the last at sign and keeps the origin.
+        expect(result).toBe('https://origin.example/');
+        expect(elapsed).toBeLessThan(5000);
+    }, 30000);
+
+    it('keeps a long scheme-less repeat unchanged in the default mode in linear time', () => {
+        const value = 'user:pass@'.repeat(20000);
+
+        const startedAt = performance.now();
+        const result = stripUrlCredentials(value);
+        const elapsed = performance.now() - startedAt;
+
+        // `user:` is a non-special scheme without slashes, so its part after
+        // the colon is an opaque path. The scan must not read the rest of the
+        // value for every scheme-like prefix.
+        expect(result).toBe(value);
+        expect(elapsed).toBeLessThan(5000);
+    }, 30000);
+
+    it('redacts a long scheme-less repeat in the scheme-less mode in linear time', () => {
+        const value = 'user:pass@'.repeat(20000);
+
+        const startedAt = performance.now();
+        const result = stripUrlCredentials(value, true);
+        const elapsed = performance.now() - startedAt;
+
+        expect(result).toBe('');
+        expect(elapsed).toBeLessThan(5000);
+    }, 30000);
+
+    it('keeps far-at-sign values linear in both modes', () => {
+        const makeValue = (count: number): string => `${'user:'.repeat(count)}@x`;
+        const measure = (value: string, strip: (text: string) => string): number => {
+            let best = Number.POSITIVE_INFINITY;
+
+            for (let run = 0; run < 3; run += 1) {
+                const startedAt = performance.now();
+                strip(value);
+                best = Math.min(best, performance.now() - startedAt);
+            }
+
+            return best;
+        };
+
+        const small = makeValue(5000);
+        const large = makeValue(20000);
+        const knownSmall = measure(small, stripKnownUrlCredentials);
+        const knownLarge = measure(large, stripKnownUrlCredentials);
+        const defaultSmall = measure(small, (value) => stripUrlCredentials(value));
+        const defaultLarge = measure(large, (value) => stripUrlCredentials(value));
+
+        // A 4x input must not cost about 16x time. The absolute floor keeps
+        // the ratio check stable on a loaded runner.
+        expect(knownLarge).toBeLessThan(Math.max(knownSmall * 12, 200));
+        expect(defaultLarge).toBeLessThan(Math.max(defaultSmall * 12, 200));
+        expect(stripKnownUrlCredentials(large)).toBe('x');
+        expect(stripUrlCredentials(large)).toBe(large);
+    }, 30000);
+
+    it('keeps a terminator before the far at sign linear', () => {
+        const value = `${'user:?'.repeat(20000)}@x`;
+
+        const startedAt = performance.now();
+        const result = stripKnownUrlCredentials(value);
+        const elapsed = performance.now() - startedAt;
+
+        // The `?` comes before the far at sign, so no token can have the
+        // malformed form: its colon must come directly before `?` or `#`. The
+        // scan must not read the rest of the value for every `user:` prefix.
+        expect(result).toBe('x');
+        expect(stripUrlCredentials(value)).toBe(value);
+        expect(elapsed).toBeLessThan(1000);
+    }, 30000);
+
+    it('keeps a repeated special scheme without slashes linear', () => {
+        const value = 'ftp:user:pass@'.repeat(4000);
+
+        const startedAt = performance.now();
+        const result = stripKnownUrlCredentials(value);
+        const elapsed = performance.now() - startedAt;
+
+        // The last at sign ends the value, so the candidate has no host. A
+        // special scheme without slashes needs one, so no `ftp:` prefix can
+        // have credentials, and the scan must not parse the rest of the value
+        // for every prefix.
+        expect(result).toBe('');
+        expect(stripUrlCredentials(value)).toBe(value);
+        expect(elapsed).toBeLessThan(1000);
+    }, 30000);
+
+    it('keeps malformed-looking terminator shapes linear', () => {
+        const makeFtp = (count: number): string => `${'ftp:?'.repeat(count)}@x`;
+        const makeOpaque = (count: number): string => `${'user:a:?'.repeat(count)}@`;
+        const makeDotted = (count: number): string => `${'user:a.b:?'.repeat(count)}@example.org`;
+        const measure = (value: string): number => {
+            let best = Number.POSITIVE_INFINITY;
+
+            for (let run = 0; run < 3; run += 1) {
+                const startedAt = performance.now();
+                stripKnownUrlCredentials(value);
+                best = Math.min(best, performance.now() - startedAt);
+            }
+
+            return best;
+        };
+
+        const ftpSmall = measure(makeFtp(5000));
+        const ftpLarge = measure(makeFtp(20000));
+        const opaqueSmall = measure(makeOpaque(5000));
+        const opaqueLarge = measure(makeOpaque(20000));
+        const dottedSmall = measure(makeDotted(5000));
+        const dottedLarge = measure(makeDotted(20000));
+
+        // A 4x input must not cost about 16x time. The absolute floor keeps
+        // the ratio check stable on a loaded runner.
+        expect(ftpLarge).toBeLessThan(Math.max(ftpSmall * 12, 200));
+        expect(opaqueLarge).toBeLessThan(Math.max(opaqueSmall * 12, 200));
+        expect(dottedLarge).toBeLessThan(Math.max(dottedSmall * 12, 200));
+        expect(stripKnownUrlCredentials(makeFtp(5000))).toBe('x');
+        expect(stripKnownUrlCredentials(makeOpaque(5000))).toBe('');
+        expect(stripKnownUrlCredentials(makeDotted(5000))).toBe('example.org');
+        expect(stripUrlCredentials(makeFtp(5000))).toBe(makeFtp(5000));
+        expect(stripUrlCredentials(makeOpaque(5000))).toBe(makeOpaque(5000));
+        expect(stripUrlCredentials(makeDotted(5000))).toBe(makeDotted(5000));
+    }, 30000);
+
+    it('keeps the HTTP and HTTPS terminator shapes linear', () => {
+        const makeHttp = (count: number): string => `${'http:?'.repeat(count)}@x`;
+        const makeHttps = (count: number): string => `${'https:a:?'.repeat(count)}@`;
+        const makeDigitFirst = (count: number): string => `${'http:a:1?'.repeat(count)}@`;
+        const measure = (value: string): number => {
+            let best = Number.POSITIVE_INFINITY;
+
+            for (let run = 0; run < 3; run += 1) {
+                const startedAt = performance.now();
+                stripKnownUrlCredentials(value);
+                best = Math.min(best, performance.now() - startedAt);
+            }
+
+            return best;
+        };
+
+        const httpSmall = measure(makeHttp(5000));
+        const httpLarge = measure(makeHttp(20000));
+        const httpsSmall = measure(makeHttps(5000));
+        const httpsLarge = measure(makeHttps(20000));
+        const digitSmall = measure(makeDigitFirst(5000));
+        const digitLarge = measure(makeDigitFirst(20000));
+
+        // The guard cannot reject every HTTP or HTTPS scheme without slashes,
+        // for example `'http:a:1?@'.repeat(N)`. This test pins the terminator
+        // shapes that stay linear.
+        // A 4x input must not cost about 16x time. The absolute floor keeps
+        // the ratio check stable on a loaded runner.
+        expect(httpLarge).toBeLessThan(Math.max(httpSmall * 12, 200));
+        expect(httpsLarge).toBeLessThan(Math.max(httpsSmall * 12, 200));
+        expect(digitLarge).toBeLessThan(Math.max(digitSmall * 12, 200));
+        expect(stripKnownUrlCredentials(makeHttp(5000))).toBe('x');
+        expect(stripKnownUrlCredentials(makeHttps(5000))).toBe('');
+        expect(stripKnownUrlCredentials(makeDigitFirst(5000))).toBe('');
+        expect(stripUrlCredentials(makeHttp(5000))).toBe(makeHttp(5000));
+        expect(stripUrlCredentials(makeHttps(5000))).toBe(makeHttps(5000));
+        expect(stripUrlCredentials(makeDigitFirst(5000))).toBe(makeDigitFirst(5000));
+    }, 30000);
+});
+
+describe('credential redaction differential corpus', () => {
+    it.each(DIFFERENTIAL_CASES)('matches the recorded output for case %#', (
+        input,
+        known,
+        defaultMode,
+        schemaless,
+        parsed,
+        redactUrl,
+        redactError,
+    ) => {
+        expect(stripKnownUrlCredentials(input)).toBe(known);
+        expect(stripUrlCredentials(input)).toBe(defaultMode);
+        expect(stripUrlCredentials(input, true)).toBe(schemaless);
+        expect(parseUrlCredentials(input)).toEqual(parsed);
+        expect(redactUrlCredentials(input)).toBe(redactUrl);
+        expect(redactErrorCredentials(input)).toEqual(redactError);
+    });
 });
 
 describe('redactUrlCredentials', () => {
